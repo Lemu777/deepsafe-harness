@@ -1,0 +1,22 @@
+# Deepsafe Harness 组合包 patch 层（由 `dsh plugin add` 安装后自动应用于 profile 配置）
+#
+# 1. 停用 dsh 原生 bash-sandbox 行，改由本包 ./bash（SandboxBashExecutor 子类）提供 ctx.shell：
+#    本机模式沿用 dsh sandbox-local；docker 模式改走 Linux 容器（docker exec）。
+# 2. 插入本包主插件：全局相对路径护栏 + organize_files + deepsafe_sandbox 工具。
+- id: bash-sandbox
+  disabled: true
+
+- insert:
+    - id: deepsafe
+      name: deepsafe-harness
+      config:
+        # local = 本机隔离（macOS Seatbelt / Linux bwrap·Landlock）；docker = Linux Docker 沙箱
+        mode: local
+        # Linux 沙箱默认完整联网；设为 false 则 --network none
+        network: true
+        # GPU：auto（检测 nvidia runtime）| on | off
+        gpu: auto
+    - id: deepsafe-bash
+      name: deepsafe-harness/bash
+      config:
+        timeoutMs: 60000

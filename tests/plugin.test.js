@@ -1,0 +1,131 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { apply, inject, name } from '../index.js'
+import { deepsafeState } from '../lib/state.js'
+import { PATH_DENIED_CODE } from '../lib/paths.js'
+
+function makeFakeCtx(root) {
+  const registered = []
+  const guards = []
+  const disposers = []
+  const ctx = {
+    tools: {
+      register(def) {
+        registered.push(def)
+        return () => {}
+      },
+      guard(fn) {
+        guards.push(fn)
+        return () => {}
+      },
+    },
+    sandboxPolicy: {
+      resolve() {
+        return { mode: 'workspace-write', workspaceRoot: root }
+      },
+    },
+    effect(fn, _label) {
+      disposers.push(fn())
+    },
+  }
+  return { ctx, registered, guards, disposers }
+}
+
+test('插件入口元数据与组合包 apply：注册两个工具和全局护栏', () => {
+  assert.equal(name, 'deepsafe-harness')
+  assert.deepEqual(inject, ['tools', 'sandboxPolicy'])
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-plugin-')))
+  const { ctx, registered, guards, disposers } = makeFakeCtx(root)
+  apply(ctx, { mode: 'local', network: true, gpu: 'auto' })
+  assert.deepEqual(registered.map((d) => d.name).sort(), ['deepsafe_sandbox', 'organize_files'])
+  assert.equal(guards.length, 1)
+  assert.equal(deepsafeState.mode, 'local')
+  assert.equal(deepsafeState.manager.network, true)
+  assert.equal(deepsafeState.allowEscalation, false)
+
+  // 全局护栏接线
+  assert.ok(guards[0]({ name: 'read', arguments: { file_path: '/etc/passwd' } }))
+  assert.equal(guards[0]({ name: 'read', arguments: { file_path: 'a.txt' } }), undefined)
+
+  // 停用清理
+  assert.equal(disposers.length, 1)
+})
+
+test('organize_files 工具：plan / apply / undo 全流程', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-tool-')))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-tool-home-'))
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    fs.writeFileSync(path.join(root, 'a.png'), 'a')
+    fs.writeFileSync(path.join(root, 'b.txt'), 'b')
+    const { ctx, registered } = makeFakeCtx(root)
+    apply(ctx, {})
+    const tool = registered.find((d) => d.name === 'organize_files')
+    const exec = { agent: { session: {} } }
+
+    const planned = await tool.execute({ action: 'plan' }, exec)
+    assert.equal(planned.action, 'plan')
+    assert.match(planned.summary, /图片\/a\.png/)
+    assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
+
+    const applied = await tool.execute({ action: 'apply' }, exec)
+    assert.match(applied.summary, /已整理 2 个文件/)
+    assert.equal(fs.existsSync(path.join(root, '图片', 'a.png')), true)
+    assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), true)
+
+    // render 输出与 summary 一致
+    const rendered = tool.output.render({}, applied)
+    assert.equal(rendered[0].text, applied.summary)
+
+    const undone = await tool.execute({ action: 'undo' }, exec)
+    assert.match(undone.summary, /还原 2 个文件/)
+    assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
+    assert.equal(fs.existsSync(path.join(root, 'b.txt')), true)
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+  }
+})
+
+test('deepsafe_sandbox 工具：use / network / status / start 失败路径', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-sb-')))
+  const { ctx, registered } = makeFakeCtx(root)
+  apply(ctx, { mode: 'local', network: true })
+  const tool = registered.find((d) => d.name === 'deepsafe_sandbox')
+  const exec = { agent: { session: {} } }
+
+  // 无 docker 环境：注入 ENOENT 的 execFile，保证 status 结果确定
+  deepsafeState.manager.execFile = async () => {
+    throw Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' })
+  }
+  deepsafeState.manager.infoCache = undefined
+
+  const status = await tool.execute({ action: 'status' }, exec)
+  assert.equal(status.action, 'status')
+  assert.match(status.summary, /本机隔离/)
+  assert.match(status.summary, /未安装/)
+  assert.match(status.summary, /联网：开启（完整联网）/)
+
+  const use = await tool.execute({ action: 'use', mode: 'docker' }, exec)
+  assert.equal(deepsafeState.mode, 'docker')
+  assert.match(use.summary, /Linux Docker 沙箱/)
+
+  await assert.rejects(() => tool.execute({ action: 'use', mode: 'bad' }, exec))
+
+  const net = await tool.execute({ action: 'network', enabled: false }, exec)
+  assert.equal(deepsafeState.manager.network, false)
+  assert.match(net.summary, /已关闭/)
+  await assert.rejects(() => tool.execute({ action: 'network' }, exec))
+  await tool.execute({ action: 'network', enabled: true }, exec)
+  assert.equal(deepsafeState.manager.network, true)
+
+  await assert.rejects(() => tool.execute({ action: 'start' }, exec), /未找到 docker 命令/)
+
+  const stop = await tool.execute({ action: 'stop' }, exec)
+  assert.equal(deepsafeState.mode, 'local')
+  assert.match(stop.summary, /切回本机隔离/)
+})

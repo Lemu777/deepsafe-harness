@@ -1,0 +1,58 @@
+{
+  "name": "deepsafe-harness",
+  "version": "0.1.0",
+  "description": "Strict-confinement bundle for DeepSeek Harness (dsh): relative-path-only file guard, project-scoped workspace, safe auto file organizer, and a switchable Linux Docker sandbox (network on by default, optional GPU).",
+  "license": "MIT",
+  "type": "module",
+  "main": "./index.js",
+  "exports": {
+    ".": "./index.js",
+    "./bash": "./bash.js",
+    "./guard": "./lib/guard.js",
+    "./organize": "./lib/organize.js",
+    "./docker": "./lib/docker.js"
+  },
+  "files": [
+    "index.js",
+    "bash.js",
+    "lib/",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.js"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": ">=4.0.0 <5",
+    "@deepseek-ai/dsh-bash-sandbox": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-sandbox": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-sandbox-policy": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-shell": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-tools": ">=0.3.0-0 <0.4.0"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "4.2.1",
+    "@deepseek-ai/dsh-bash-sandbox": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-sandbox": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-sandbox-policy": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-shell": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tools": "0.3.0-rc.3"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "sandbox",
+    "file-organizer",
+    "docker",
+    "macos"
+  ],
+  "engines": {
+    "node": ">=22"
+  }
+}
