@@ -112,7 +112,7 @@ tests/            单元测试（node:test）
 
 ## 路线图（进行中，欢迎共建）
 
-- **Windows 虚拟机 + 混合 Computer Use（设计稿，未实现）**：在 macOS Apple Silicon 上用 QEMU/HVF 运行 Windows 11 ARM64 虚拟机，通过 QMP 注入键鼠/抓屏、SSH 进入 guest 执行确定性 UIA 自动化，视觉 computer-use 作为兜底。详见 [docs/windows-vm-architecture.md](./docs/windows-vm-architecture.md)。
+- **Windows 虚拟机 + 混合 Computer Use（设计稿，未实现）**：在 macOS Apple Silicon 上用 QEMU/HVF 运行 Windows 11 ARM64 虚拟机，通过 QMP 注入键鼠/抓屏、SSH 进入 guest 执行确定性 UIA 自动化，视觉 computer-use 作为兜底。详见 [docs/windows-vm-architecture.md](./docs/windows-vm-architecture.md)；开源项目借鉴清单见 [docs/open-source-adaptation.md](./docs/open-source-adaptation.md)。
 - 跨平台实机验证（Windows / macOS / Docker / SSH）与社区适配仍在进行，欢迎提交 Issue / PR 一起维护。
 
 ## License
