@@ -13,6 +13,7 @@
  * - 自动分门别类 = 新工具 organize_files（plan / apply / undo，落盘撤销栈；SSH 模式下远端执行）。
  */
 import os from 'node:os'
+import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
@@ -38,6 +39,7 @@ import {
 import { defaultScanRoots, scanClutter, summarizeClutter, writeScanReport } from './lib/scan.js'
 import { deepSafeState } from './lib/state.js'
 import { snapshotStatus } from './lib/status.js'
+import { OnDeviceManager } from './lib/ondevice.js'
 
 export const name = 'deepsafe-harness'
 export const inject = ['tools', 'sandboxPolicy']
@@ -160,6 +162,67 @@ export function apply(ctx, config = {}) {
 
   // 设置页的只读状态接口（仅当本组合包含 webServer，例如 Web / Desktop）。
   // webServer 默认要求已认证的 Peer，浏览器同源 Cookie 会随请求发送。
+  // 端云协作开关：全局切换“新会话默认 preset”并启停本地 llama-server。
+  let onDeviceManager = null
+  let onDeviceFallbackDefault = 'standard'
+  const onDeviceOf = () => {
+    if (onDeviceManager === null) onDeviceManager = new OnDeviceManager({ appDir: resolveAppDir(process.env) })
+    return onDeviceManager
+  }
+  const onDeviceProfilePatchPath = () => {
+    const dir = typeof process.env.DSH_PROFILE_DIR === 'string' && process.env.DSH_PROFILE_DIR.trim() !== ''
+      ? process.env.DSH_PROFILE_DIR
+      : path.join(os.homedir(), '.dsh', 'profiles', process.env.DSH_PROFILE || 'desktop')
+    return path.join(dir, 'cordis.patch.yml')
+  }
+  const ON_DEVICE_BLOCK_RE = /# >>> deepsafe-ondevice[\s\S]*?# <<< deepsafe-ondevice <<<\n?/
+  async function syncOnDeviceBlock(overlay) {
+    const file = onDeviceProfilePatchPath()
+    const text = await fsp.readFile(file, 'utf8')
+    if (!ON_DEVICE_BLOCK_RE.test(text)) {
+      throw new Error('profile patch 中找不到 deepsafe-ondevice 标记块')
+    }
+    const block = '# >>> deepsafe-ondevice (managed by DeepSafe 端云协作) >>>\n'
+      + overlay.trimEnd() + '\n# <<< deepsafe-ondevice <<<\n'
+    await fsp.writeFile(file, text.replace(ON_DEVICE_BLOCK_RE, block), 'utf8')
+  }
+  async function onDeviceState() {
+    const presets = serviceOf(ctx, 'agentPresets')
+    const defaultId = presets !== undefined && typeof presets.defaultId === 'string' ? presets.defaultId : null
+    let status = null
+    try { status = await onDeviceOf().status() } catch {}
+    return {
+      enabled: defaultId === 'ondevice',
+      defaultPreset: defaultId,
+      ready: status?.ready === true,
+      running: status?.running === true,
+      modelInstalled: status?.modelInstalled === true,
+      runtimeInstalled: status?.runtimeInstalled === true,
+    }
+  }
+  async function setOnDeviceEnabled(enabled) {
+    const editor = serviceOf(ctx, 'configEditor')
+    const presets = serviceOf(ctx, 'agentPresets')
+    if (editor === undefined || presets === undefined) {
+      throw new Error('当前 profile 未提供 configEditor / agentPresets 服务')
+    }
+    const entry = editor.entries().find((item) => item.options?.id === 'agent-preset-registry')
+    if (entry === undefined) throw new Error('找不到 agent-preset-registry 行')
+    const before = typeof presets.defaultId === 'string' ? presets.defaultId : null
+    const mgr = onDeviceOf()
+    if (enabled) {
+      if (before !== 'ondevice' && before !== null) onDeviceFallbackDefault = before
+      await mgr.enable()
+      const overlay = await fsp.readFile(mgr.overlayPath, 'utf8')
+      await syncOnDeviceBlock(overlay)
+      await editor.edit(entry, (current) => ({ ...current, default: 'ondevice' }))
+    } else {
+      await mgr.disable()
+      const fallback = before !== null && before !== 'ondevice' ? before : onDeviceFallbackDefault
+      await editor.edit(entry, (current) => ({ ...current, default: fallback || 'standard' }))
+    }
+    return await onDeviceState()
+  }
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (scope) => {
       const dispose = scope.webServer.register({
@@ -185,6 +248,39 @@ export function apply(ctx, config = {}) {
         },
       })
       scope.effect(() => dispose, 'deepsafe-harness: status route')
+
+      const disposeOnDevice = scope.webServer.register({
+        kind: 'exact',
+        path: '/deepsafe/ondevice',
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            const body = JSON.stringify(payload)
+            res.writeHead(status, {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+              'content-length': Buffer.byteLength(body),
+              'x-content-type-options': 'nosniff',
+            })
+            res.end(body)
+          }
+          try {
+            if (req.method === 'GET') { reply(200, await onDeviceState()); return }
+            if (req.method !== 'POST') { reply(405, { error: 'method not allowed' }); return }
+            let raw = ''
+            for await (const chunk of req) {
+              raw += chunk
+              if (raw.length > 65536) throw new Error('request body too large')
+            }
+            let body = {}
+            try { body = raw ? JSON.parse(raw) : {} } catch { reply(400, { error: 'invalid JSON' }); return }
+            if (typeof body.enabled !== 'boolean') { reply(400, { error: 'enabled must be boolean' }); return }
+            reply(200, await setOnDeviceEnabled(body.enabled))
+          } catch (err) {
+            reply(500, { error: String(err?.message ?? err) })
+          }
+        },
+      })
+      scope.effect(() => disposeOnDevice, 'deepsafe-harness: ondevice route')
     })
   }
 

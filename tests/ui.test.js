@@ -77,7 +77,7 @@ test('client 模块注册 DeepSafe 设置页，且中英文字典键一致', () 
   assert.deepEqual(Array.from(plugin.inject), ['slots', 'locale'])
 
   let dictionaries
-  let registration
+  const registrations = []
   const disposers = []
   const ctx = {
     effect(fn) { disposers.push(fn()) },
@@ -86,14 +86,16 @@ test('client 模块注册 DeepSafe 设置页，且中英文字典键一致', () 
       bind() { return key => key },
     },
     slots: {
-      inject(slotName, cb) { assert.equal(slotName, 'settings.section'); return cb() },
+      inject(_slotName, cb) { return cb() },
       register(options, component) {
-        registration = { options, component }
+        registrations.push({ options, component })
         return () => {}
       },
     },
   }
   plugin.apply(ctx)
+  const registration = registrations.find((item) => item.options.name === 'settings.section')
+  const toggle = registrations.find((item) => item.options.name === 'conversation.input.model.options')
   assert.ok(dictionaries)
   const { zh, en } = dictionaries.dict
   assert.deepEqual(Object.keys(zh).sort(), Object.keys(en).sort())
@@ -105,6 +107,9 @@ test('client 模块注册 DeepSafe 设置页，且中英文字典键一致', () 
   assert.equal(registration.options.locale, 'deepsafe-harness')
   assert.equal(typeof registration.options.label, 'function')
   assert.equal(typeof registration.component, 'function')
+  assert.ok(toggle, '应注册模型菜单里的端云协作开关')
+  assert.equal(toggle.options.id, 'deepsafe-ondevice')
+  assert.equal(typeof toggle.component, 'function')
   assert.ok(disposers.length >= 1)
 })
 
@@ -146,15 +151,16 @@ test('DeepSafeSection 初始 loading 与 ready 状态都能渲染', () => {
       if (name === 'react') return fakeReact
       throw new Error(`unexpected require: ${name}`)
     })
-    let registration
+    const registrations = []
     plugin.apply({
       effect(fn) { fn() },
       locale: { register() { return () => {} }, bind() { return key => key } },
       slots: {
         inject(_name, cb) { return cb() },
-        register(options, component) { registration = { options, component }; return () => {} },
+        register(options, component) { registrations.push({ options, component }); return () => {} },
       },
     })
+    const registration = registrations.find((item) => item.options.name === 'settings.section')
     const tree = registration.component({ t: key => key, close() {} })
     return { tree, text: collectText(tree) }
   }
@@ -197,7 +203,7 @@ test('manifest 与 locale 元数据声明了 client 入口', () => {
 
 test('apply 在 webServer 可用时注册只读状态路由', async () => {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-status-route-')))
-  let route
+  const routes = []
   const ctx = {
     tools: {
       register() { return () => {} },
@@ -210,13 +216,14 @@ test('apply 在 webServer 可用时注册只读状态路由', async () => {
     inject(deps, callback) {
       if (deps.includes('webServer')) {
         callback({
-          webServer: { register(value) { route = value; return () => {} } },
+          webServer: { register(value) { routes.push(value); return () => {} } },
           effect(fn) { fn() },
         })
       }
     },
   }
   apply(ctx, { mode: 'local' })
+  const route = routes.find((item) => item.path === '/deepsafe/status')
   assert.ok(route, '应注册 /deepsafe/status 路由')
   assert.equal(route.kind, 'exact')
   assert.equal(route.path, '/deepsafe/status')
@@ -227,4 +234,7 @@ test('apply 在 webServer 可用时注册只读状态路由', async () => {
   assert.equal(data.mode, 'local')
   assert.equal(typeof data.docker.installed, 'boolean')
   assert.equal(data.ssh.host, 'deepsafe-ssh')
+  const toggle = routes.find((item) => item.path === '/deepsafe/ondevice')
+  assert.ok(toggle, '应注册 /deepsafe/ondevice 开关路由')
+  assert.equal(typeof toggle.handler, 'function')
 })

@@ -136,6 +136,86 @@ window.__ModuleLoader__.load({
       note3: 'This status is the latest global switch and does not describe the current conversation; run deepsafe_sandbox action=status for the current session. SSH mode is tracked per session.',
     }
 
+    Object.assign(zh, {
+      toggleLabel: '端云协作',
+      toggleOn: '开启',
+      toggleOff: '关闭',
+      toggleBusy: '切换中…',
+      toggleUnavailable: '暂不可用',
+      toggleFailed: '端云协作切换失败：{error}',
+    })
+    Object.assign(en, {
+      toggleLabel: 'Edge–cloud collaboration',
+      toggleOn: 'On',
+      toggleOff: 'Off',
+      toggleBusy: 'Switching…',
+      toggleUnavailable: 'Unavailable',
+      toggleFailed: 'Could not switch edge–cloud collaboration: {error}',
+    })
+
+    const MENU_CSS = [
+      '.dsafe-menu-toggle{display:flex;align-items:center;gap:6px;box-sizing:border-box;width:100%;height:34px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font-family:inherit;font-size:13px;font-weight:400;line-height:20px;text-align:start;cursor:pointer}',
+      '.dsafe-menu-toggle:disabled{opacity:.5;cursor:default}',
+      '.dsafe-menu-toggle:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover)}',
+      '.dsafe-menu-label{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+      '.dsafe-menu-state{flex:none;color:var(--dsw-alias-label-tertiary)}',
+    ].join('')
+
+    function OnDeviceToggle(props) {
+      const t = typeof props.t === 'function' ? props.t : (key) => String(key)
+      const [state, setState] = React.useState({ phase: 'loading', enabled: false })
+      const [pending, setPending] = React.useState(false)
+      React.useEffect(() => {
+        let active = true
+        fetch('/deepsafe/ondevice', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+          .then(async (response) => {
+            if (!response.ok) throw new Error('HTTP ' + response.status)
+            return await response.json()
+          })
+          .then((data) => { if (active) setState({ phase: 'ready', enabled: data.enabled === true }) })
+          .catch(() => { if (active) setState({ phase: 'error', enabled: false }) })
+        return () => { active = false }
+      }, [])
+      const toggle = React.useCallback(() => {
+        if (pending) return
+        setPending(true)
+        fetch('/deepsafe/ondevice', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ enabled: !state.enabled }),
+        })
+          .then(async (response) => {
+            const data = await response.json().catch(() => ({}))
+            if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status))
+            setState({ phase: 'ready', enabled: data.enabled === true })
+            if (props.dismiss) props.dismiss()
+          })
+          .catch((error) => {
+            if (props.reportFailure) props.reportFailure(t('toggleFailed', { error: String((error && error.message) || error) }))
+          })
+          .finally(() => setPending(false))
+      }, [pending, state.enabled])
+      const value = pending
+        ? t('toggleBusy')
+        : state.phase === 'error'
+          ? t('toggleUnavailable')
+          : (state.enabled ? t('toggleOn') : t('toggleOff'))
+      return h(React.Fragment, null,
+        h('style', null, MENU_CSS),
+        h('button', {
+          type: 'button',
+          role: 'menuitem',
+          className: 'dsafe-menu-toggle',
+          'data-deepsafe-ondevice': state.enabled ? 'on' : 'off',
+          'aria-label': t('toggleLabel') + '：' + value,
+          disabled: props.locked === true || pending || state.phase === 'loading',
+          onClick: toggle,
+        },
+          h('span', { className: 'dsafe-menu-label' }, t('toggleLabel')),
+          h('span', { className: 'dsafe-menu-state' }, value)))
+    }
+
     const MODE_KEYS = {
       local: 'mode_local',
       docker: 'mode_docker',
@@ -335,6 +415,13 @@ window.__ModuleLoader__.load({
           label: () => t('nav'),
           locale: NS,
         }, DeepSafeSection))
+        ctx.slots.inject('conversation.input.model.options', () => ctx.slots.register({
+          name: 'conversation.input.model.options',
+          id: 'deepsafe-ondevice',
+          order: 40,
+          label: () => t('toggleLabel'),
+          locale: NS,
+        }, OnDeviceToggle))
       },
     }
   },

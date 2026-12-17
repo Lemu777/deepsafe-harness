@@ -87,6 +87,8 @@ DSH_HOME=... dsh web
 - **三个工具**：展示 `organize_files`、`scan_clutter`、`deepsafe_sandbox` 的用途，以及可以直接对助手说的示例。
 - **注意**：列出相对路径护栏、Docker 前置步骤与 SSH 会话语义。页面本身不执行命令、不改配置。
 
+模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 开关：显示开启/关闭，点击即可切换。开启会启动本地 `llama-server` 并把新会话的默认 preset 设为 `ondevice`；关闭会停止本地服务并恢复之前的默认 preset。
+
 ## 配置
 
 在 profile 的 `cordis.patch.yml`（或插件包内 `cordis.patch.yml`）里覆盖 `id: deepsafe` 一行的 `config`：
