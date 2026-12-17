@@ -25,6 +25,13 @@ function decorateResult(ex, map, mapError) {
 
 export class DeepsafeBashExecutor extends SandboxBashExecutor {
   async execute(spec) {
+    // SSH 模式下命令由 dsh 的远端执行主机运行，不允许回落到本机 shell（fail-closed）。
+    if (deepsafeState.mode === 'ssh-safe' || deepsafeState.mode === 'ssh-full') {
+      throw new Error(
+        'Deepsafe 拒绝：当前处于 SSH 模式，命令应由 SSH 执行主机运行，不允许回退到本机 shell。'
+        + '若路由异常请先切回 local/docker 再试。',
+      )
+    }
     const policy = spec.sandboxPolicy ?? this.ctx.sandboxPolicy.resolve()
     const manager = deepsafeState.manager
     if (manager !== null && deepsafeState.mode === 'docker') {

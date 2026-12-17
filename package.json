@@ -1,7 +1,7 @@
 {
   "name": "deepsafe-harness",
-  "version": "0.1.0",
-  "description": "Strict-confinement bundle for DeepSeek Harness (dsh): relative-path-only file guard, project-scoped workspace, safe auto file organizer, and a switchable Linux Docker sandbox (network on by default, optional GPU).",
+  "version": "0.2.0",
+  "description": "Strict-confinement bundle for DeepSeek Harness (dsh): relative-path-only file guard, project-scoped workspace, safe auto file organizer, a switchable Linux Docker sandbox (network on by default, optional GPU), and two SSH modes (ssh-safe quarantine-only / ssh-full complete remote access) with all file tools executed on the SSH host.",
   "license": "MIT",
   "type": "module",
   "main": "./index.js",
@@ -10,7 +10,8 @@
     "./bash": "./bash.js",
     "./guard": "./lib/guard.js",
     "./organize": "./lib/organize.js",
-    "./docker": "./lib/docker.js"
+    "./docker": "./lib/docker.js",
+    "./ssh": "./lib/ssh.js"
   },
   "files": [
     "index.js",
@@ -33,15 +34,21 @@
     "@deepseek-ai/dsh-bash-sandbox": ">=0.3.0-0 <0.4.0",
     "@deepseek-ai/dsh-sandbox": ">=0.3.0-0 <0.4.0",
     "@deepseek-ai/dsh-sandbox-policy": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-exec-host": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-exec-host-ssh": ">=0.3.0-0 <0.4.0",
     "@deepseek-ai/dsh-shell": ">=0.3.0-0 <0.4.0",
+    "@deepseek-ai/dsh-tool-exec-host": ">=0.3.0-0 <0.4.0",
     "@deepseek-ai/dsh-tools": ">=0.3.0-0 <0.4.0"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.1",
     "@deepseek-ai/dsh-bash-sandbox": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-exec-host": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-exec-host-ssh": "0.3.0-rc.3",
     "@deepseek-ai/dsh-sandbox": "0.3.0-rc.3",
     "@deepseek-ai/dsh-sandbox-policy": "0.3.0-rc.3",
     "@deepseek-ai/dsh-shell": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-tool-exec-host": "0.3.0-rc.3",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.3"
   },
   "keywords": [

@@ -3,6 +3,11 @@
 # 1. 停用 dsh 原生 bash-sandbox 行，改由本包 ./bash（SandboxBashExecutor 子类）提供 ctx.shell：
 #    本机模式沿用 dsh sandbox-local；docker 模式改走 Linux 容器（docker exec）。
 # 2. 插入本包主插件：全局相对路径护栏 + organize_files + deepsafe_sandbox 工具。
+# 3. 插入 dsh 原生 SSH 执行主机三件套：
+#    - exec-host：执行主机注册表（本地即可加载，不连接 SSH）
+#    - exec-host-ssh：SSH provider（host 取 DEEPSAFE_SSH_HOST，默认 deepsafe-ssh 别名）
+#    - tool-exec-host：switch 风格，按会话选择把 read/write/edit/glob/grep/bash 等工具路由到 SSH 主机；
+#      allowHostSwitch=false：不向模型暴露切换主机的工具，由 deepsafe_sandbox action=use 控制。
 - id: bash-sandbox
   disabled: true
 
@@ -11,12 +16,35 @@
       name: deepsafe-harness
       config:
         # local = 本机隔离（macOS Seatbelt / Linux bwrap·Landlock）；docker = Linux Docker 沙箱
+        # SSH 模式（ssh-safe / ssh-full）由 deepsafe_sandbox action=use 按会话切换
         mode: local
         # Linux 沙箱默认完整联网；设为 false 则 --network none
         network: true
         # GPU：auto（检测 nvidia runtime）| on | off
         gpu: auto
+        # SSH 执行主机 handle（须与下方 exec-host-ssh 的 handle 一致）
+        sshHandle: deepsafe-ssh
+        # SSH 安全模式隔离区（远端目录，~ 为远端 home）
+        sshQuarantine: ~/deepsafe-quarantine
+        # SSH 完全模式远端工作目录
+        sshCwd: "~"
     - id: deepsafe-bash
       name: deepsafe-harness/bash
       config:
         timeoutMs: 60000
+    - id: exec-host
+      name: '@deepseek-ai/dsh-exec-host'
+    - id: exec-host-ssh
+      name: '@deepseek-ai/dsh-exec-host-ssh'
+      config:
+        handle: deepsafe-ssh
+        displayName: SSH
+        # SSH 别名或 user@host（可用环境变量 DEEPSAFE_SSH_HOST 覆盖）
+        host: !!js "process.env.DEEPSAFE_SSH_HOST || 'deepsafe-ssh'"
+        # 默认复用本机 ~/.ssh/known_hosts（可用 DEEPSAFE_KNOWN_HOSTS 覆盖），仍严格校验 host key
+        knownHostsFile: !!js "process.env.DEEPSAFE_KNOWN_HOSTS || ((process.env.HOME || '/root') + '/.ssh/known_hosts')"
+    - id: tool-exec-host
+      name: '@deepseek-ai/dsh-tool-exec-host'
+      config:
+        style: switch
+        allowHostSwitch: false

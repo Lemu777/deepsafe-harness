@@ -5,9 +5,12 @@
 - **严格文件边界**：所有文件类工具只允许传入**项目内相对路径**；绝对路径、`~`、`..`、NUL、盘符、符号链接逃逸一律拒绝（`DEEPSAFE_PATH_DENIED`）。护栏挂在 `ctx.tools.guard`——最终否决层，任何审批都无法绕过。
 - **项目制管理**：边界 = 当前会话的项目工作区（`ctx.sandboxPolicy.resolve({session}).workspaceRoot`）。复用 dsh 的工作目录/会话机制与官方桌面端的项目管理，切换项目即切换边界。
 - **自动分门别类**：新工具 `organize_files`（`plan` / `apply` / `undo`），按 12 类目（图片/文档/表格/演示文稿/音频/视频/压缩包/代码/安装包/字体/数据/其他）整理项目目录第一层文件；重名自动改名 `name (1).ext`；撤销栈落盘在 `$DSH_HOME/deepsafe/organize-undo.json`；不碰隐藏文件与子目录。
-- **双执行模式**：
+- **四种执行模式**：
   - `local`：沿用 dsh 本机隔离（macOS Seatbelt / Linux bwrap·Landlock），并把 `danger-full-access` 强制降回 `workspace-write`（可用 `allowEscalation: true` 放开）。
   - `docker`：Linux Docker 沙箱，只把**当前项目目录**按宿主同路径挂载进容器，容器内看不到宿主项目外的文件；命令经 `docker exec -i -w <workdir> <cid> bash -c <command>` 执行，路径语义与宿主一致。
+  - `ssh-safe`（SSH 安全模式）：**所有文件工具与命令工具都在 SSH 主机上执行**；远端工作目录固定在隔离区（默认 `~/deepsafe-quarantine`），文件工具参数护栏只放行隔离区内相对路径，写入另由 dsh 远端 sandbox 策略（`workspace-write` 映射到远端 cwd）兜底。
+  - `ssh-full`（SSH 完全模式）：**所有文件工具与命令工具都在 SSH 主机上执行**，授予该 SSH 机器完全访问权限（`danger-full-access`，默认工作目录为远端 home），文件护栏放行绝对路径。
+- **SSH 复用 dsh 原生执行主机**：由 `dsh-exec-host` + `dsh-exec-host-ssh` + `dsh-tool-exec-host`（`style: switch`、`allowHostSwitch: false`）三件套路由，`read`/`write`/`edit`/`glob`/`grep`/`apply_patch`/`bash` 以及 `organize_files` 全部在远端执行，不另造 SSH 文件系统。
 - **Linux 沙箱默认完整联网，可主动关闭**：
   - 默认走 Docker bridge（**不加** `--network`），容器内可正常 `curl` / `pip` / `npm` 访问网络。
   - 关闭方式：配置 `network: false`，或让模型执行 `deepsafe_sandbox action=network enabled=false`（此时才加 `--network none`，并重建容器生效）。
@@ -28,7 +31,21 @@ dsh plugin --profile desktop add ./deepsafe-harness
 dsh web --dump-config | grep -A3 -E "deepsafe|bash-sandbox"
 ```
 
-组合包通过 `cordis.patch.yml` 生效：停用原 `bash-sandbox` 行，插入 `deepsafe-harness`（主插件）与 `deepsafe-harness/bash`（`SandboxBashExecutor` 子类，接管 `ctx.shell`）。
+组合包通过 `cordis.patch.yml` 生效：停用原 `bash-sandbox` 行，插入 `deepsafe-harness`（主插件）、`deepsafe-harness/bash`（`SandboxBashExecutor` 子类，接管 `ctx.shell`），以及 dsh 原生 SSH 执行主机三件套 `exec-host` / `exec-host-ssh` / `tool-exec-host`。
+
+### SSH 主机配置
+
+SSH provider 的 `host` 取环境变量 `DEEPSAFE_SSH_HOST`（默认 `deepsafe-ssh`，即 `~/.ssh/config` 里的别名，或 `user@host`）：
+
+```bash
+export DEEPSAFE_SSH_HOST=myserver          # 或 user@192.168.1.10
+export DEEPSAFE_KNOWN_HOSTS="$HOME/.ssh/known_hosts"  # 可选，默认即为 ~/.ssh/known_hosts
+DSH_HOME=... dsh web
+```
+
+- 仍严格执行 host key 校验：默认复用本机 `~/.ssh/known_hosts`；若主机使用非默认端口或别名，请先在 `~/.ssh/config` 配置好（含 `HostName`/`User`/`Port`/`IdentityFile`），并确认 `ssh <别名> true` 可免交互登录（建议使用密钥 + ssh-agent）。
+- 远端要求：有可用的 POSIX shell（`sh`/`bash`）与 Node.js；dsh 的 SSH provider 会在首次连接时自动向远端引导守护进程（缺失 Node 时会尝试安装）。
+- 在会话中让模型调用 `deepsafe_sandbox action=use mode=ssh-safe` 或 `mode=ssh-full` 进入 SSH 模式（按会话记录，切换回 `local`/`docker` 时自动取消远端选择并恢复原 sandbox 模式）。`ssh-safe` 首次进入会自动创建远端隔离区（默认 `~/deepsafe-quarantine`）。
 
 ## 配置
 
@@ -42,6 +59,9 @@ dsh web --dump-config | grep -A3 -E "deepsafe|bash-sandbox"
 | `image` | `python:3.12-slim` | 沙箱镜像 |
 | `docker` | `docker` | docker 可执行文件路径 |
 | `allowEscalation` | `false` | 是否允许 bash 升级到 `danger-full-access`（本机模式默认强制 `workspace-write`） |
+| `sshHandle` | `deepsafe-ssh` | SSH 执行主机 handle（须与 `exec-host-ssh` 的 `handle` 一致） |
+| `sshQuarantine` | `~/deepsafe-quarantine` | `ssh-safe` 远端隔离区（`~` 为远端 home） |
+| `sshCwd` | `~` | `ssh-full` 远端工作目录 |
 
 ## 工具
 
@@ -52,10 +72,10 @@ dsh web --dump-config | grep -A3 -E "deepsafe|bash-sandbox"
 - `dir`：项目内相对目录（可选，默认项目根）。
 
 ### `deepsafe_sandbox`
-- `action: status`：查看执行模式、Docker 可用性、联网、GPU、运行中容器、项目目录。
+- `action: status`：查看执行模式、SSH 主机/当前远端目录、Docker 可用性、联网、GPU、运行中容器、项目目录。
 - `action: start`：启动当前项目的 Linux 沙箱并切到 `docker` 模式。
-- `action: stop`：停止当前项目沙箱并切回 `local`。
-- `action: use` + `mode: local|docker`：只切换模式（`docker` 模式首次执行命令时自动启动容器）。
+- `action: stop`：停止当前项目沙箱、退出 SSH 模式并切回 `local`。
+- `action: use` + `mode: local|docker|ssh-safe|ssh-full`：切换执行模式（`docker` 模式首次执行命令时自动启动容器；`ssh-*` 模式按会话建立远端选择）。
 - `action: network` + `enabled: true|false`：开关 Linux 沙箱联网（变化时重建容器）。
 
 ## 安全边界与已知限制
@@ -65,7 +85,10 @@ dsh web --dump-config | grep -A3 -E "deepsafe|bash-sandbox"
 - **Docker 模式**：容器只挂载当前项目目录（只读策略下以 `:ro` 挂载并使用独立 `-ro` 容器），看不到宿主其它文件；宿主机上的 `docker` 命令本身仍以当前用户权限运行。
 - **GPU**：macOS 的 Docker Desktop 不支持 GPU 直通，`auto` 会自动退化为 CPU；Linux 需安装 NVIDIA Container Toolkit（nvidia runtime）。GPU 启动失败时错误信息会给出降级提示。
 - **联网**：默认完整联网，隔离依赖容器边界；需要断网时用配置或 `deepsafe_sandbox action=network enabled=false` 关闭。
-- **测试环境**：本仓库单测不依赖真实 Docker（用注入的 `execFile` 验证 argv、容器生命周期与联网/GPU 参数）；`docker` 执行路径另以真实 dsh `0.3.0-rc.3` profile 加载、`--dump-config` 与启动验证通过，但未在带 Docker 的机器上做端到端实跑。
+- **SSH 安全模式**：文件工具参数按远端隔离区做词法校验并拒绝绝对路径、`~`、`..`；写入由远端 dsh sandbox（`workspace-write` → 隔离区）与 realpath fence 兜底；`sshOrganize` 远端函数自身也会 canonical 校验目标仍在隔离区内并跳过符号链接。读取护栏为词法层，隔离区内若人为放置指向外部的符号链接，读取可能跟随（与 dsh `workspace-write` 的读语义一致）；远端 bash 需要远端 Linux 具备 bwrap/Landlock 等沙箱执行器，否则 dsh 会 fail-closed 拒绝命令（macOS 远端仅文件工具可用隔离区限制）。升级 `danger-full-access` 仍需 dsh 审批确认，审批通过后可越出隔离区。切换回 `local`/`docker` 或 `action=stop` 会取消远端选择并恢复进入前的 sandbox 模式。
+- **SSH 完全模式**：护栏放行所有路径，模型可直接读写 SSH 主机任意文件并执行任意命令；请仅在受信任主机使用。`organize_files` 仍只在当前远端工作目录（`sshCwd`，默认远端 home）内整理。
+- **SSH 模式下本地 shell fail-closed**：若命令因路由异常回落到本机 `ctx.shell`，会直接拒绝而不是在本机执行。
+- **测试环境**：本仓库单测不依赖真实 Docker/SSH（SSH 远程函数用本地 fs 模拟远端 env，验证远端护栏、远端整理与模式切换）；组合包另以真实 dsh `0.3.0-rc.3` web profile 完成 `--dump-config` 与启动验证；本机无 `sshd`，尚未做真实 SSH 主机端到端连接测试，也未在带 Docker 的机器上实跑 Docker 容器。
 
 ## 开发与测试
 
@@ -80,7 +103,9 @@ lib/paths.js      相对路径校验与 realpath 包含检查
 lib/guard.js      ctx.tools.guard 护栏与 workspaceRoot 解析
 lib/organize.js   分类、计划、执行、撤销栈
 lib/docker.js     Docker 沙箱生命周期与 docker run/exec argv
-cordis.patch.yml  组合包 patch 层
+lib/ssh.js        SSH 模式：远端路径护栏 + prepare/organize 远程函数
+lib/state.js      跨插件共享运行态（含按会话 SSH 状态）
+cordis.patch.yml  组合包 patch 层（含 SSH 执行主机三件套）
 tests/            单元测试（node:test）
 ```
 
