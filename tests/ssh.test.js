@@ -91,8 +91,8 @@ function makeSshCtx(root, remoteHome) {
       return undefined
     },
     inject(deps, callback) {
-      assert.deepEqual(deps, ['execHosts'])
-      callback(ctx)
+      // 该伪造 ctx 只提供 execHosts；webServer 的注入回调在真实宿主里才会触发。
+      if (deps.includes('execHosts')) callback(ctx)
     },
     effect(fn) {
       fn()

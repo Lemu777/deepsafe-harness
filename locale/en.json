@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSafe Harness",
+    "description": "Project-scoped file safety for DeepSeek Harness. File tools accept only project-relative paths, and the bundle adds organize_files, scan_clutter, and deepsafe_sandbox agent tools for undoable organizing, read-only clutter reports, and local, Docker, or SSH execution. Open Settings → DeepSafe Harness for runtime status and usage. Turning it off restores the default bash sandbox."
+  }
+}

@@ -160,3 +160,29 @@ test('conflict 非法值被拒绝', async () => {
   const { root, home } = setupProject()
   await assert.rejects(() => applyOrganize(root, '', { home, conflict: 'overwrite' }), /未知的冲突策略/)
 })
+
+test('项目根经过符号链接别名时 apply 记录的相对路径仍可 undo', async (t) => {
+  const { root, home } = setupProject()
+  const alias = `${root}-alias`
+  try {
+    fs.symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  } catch (err) {
+    t.skip(`当前环境无法创建目录符号链接：${err.message}`)
+    return
+  }
+  try {
+    const applied = await applyOrganize(alias, '', { home })
+    assert.equal(applied.moved, 4)
+    for (const move of applied.moves) {
+      assert.equal(move.to.includes('..'), false, `撤销记录不应包含越界的相对路径：${move.to}`)
+    }
+    const undone = await undoOrganize(alias, { home })
+    assert.equal(undone.restored, 4)
+    assert.equal(undone.skipped, 0)
+    for (const name of ['a.png', 'b.pdf', 'c.xyz', 'd.PNG']) {
+      assert.equal(fs.existsSync(path.join(root, name)), true, `${name} 应已还原`)
+    }
+  } finally {
+    fs.rmSync(alias, { recursive: true, force: true })
+  }
+})

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSafe bash executor",
+    "description": "Replaces the built-in bash sandbox executor while the bundle is enabled and routes commands through DeepSafe's project boundary, local sandbox, or Docker sandbox. SSH sessions refuse to fall back to the local shell."
+  }
+}

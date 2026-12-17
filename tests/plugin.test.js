@@ -34,6 +34,34 @@ function makeFakeCtx(root) {
   return { ctx, registered, guards, disposers }
 }
 
+test('组合包元数据：可被插件列表识别，含中英文显示信息与图标', () => {
+  const manifestPath = new URL('../package.json', import.meta.url)
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
+  assert.equal(manifest.dsh.bundle.listedByDefault, true)
+  assert.equal(manifest.engines.dsh, '^0.3.0-rc.3')
+  assert.equal(manifest.exports['./locale/*.json'], './locale/*.json')
+  assert.equal(manifest.exports['./icon'], './icon.svg')
+  assert.equal(manifest.exports['./bash/locale/*.json'], './bash/locale/*.json')
+  assert.equal(manifest.exports['./bash/icon'], './bash/icon.svg')
+  for (const lang of ['en', 'zh']) {
+    const meta = JSON.parse(fs.readFileSync(new URL(`../locale/${lang}.json`, import.meta.url), 'utf8')).meta
+    assert.equal(meta.title, 'DeepSafe Harness')
+    assert.match(meta.description, /organize_files/)
+    assert.match(meta.description, /scan_clutter/)
+    assert.match(meta.description, /deepsafe_sandbox/)
+    const bashMeta = JSON.parse(fs.readFileSync(new URL(`../bash/locale/${lang}.json`, import.meta.url), 'utf8')).meta
+    assert.equal(typeof bashMeta.title, 'string')
+    assert.ok(bashMeta.title.length > 0)
+    assert.equal(typeof bashMeta.description, 'string')
+    assert.ok(bashMeta.description.length > 0)
+  }
+  for (const icon of ['icon.svg', 'bash/icon.svg']) {
+    const svg = fs.readFileSync(new URL(`../${icon}`, import.meta.url), 'utf8')
+    assert.match(svg, /<svg[^>]+viewBox="0 0 36 36"/)
+    assert.equal(svg.includes('<text'), false)
+  }
+})
+
 test('插件入口元数据与组合包 apply：注册两个工具和全局护栏', () => {
   assert.equal(name, 'deepsafe-harness')
   assert.deepEqual(inject, ['tools', 'sandboxPolicy'])
@@ -41,7 +69,7 @@ test('插件入口元数据与组合包 apply：注册两个工具和全局护�
   const { ctx, registered, guards, disposers } = makeFakeCtx(root)
   apply(ctx, { mode: 'local', network: true, gpu: 'auto' })
   assert.deepEqual(registered.map((d) => d.name).sort(), ['deepsafe_sandbox', 'organize_files', 'scan_clutter'])
-  assert.equal(guards.length, 1)
+  assert.equal(guards.length, 2)
   assert.equal(deepSafeState.mode, 'local')
   assert.equal(deepSafeState.manager.network, true)
   assert.equal(deepSafeState.allowEscalation, false)
@@ -52,6 +80,38 @@ test('插件入口元数据与组合包 apply：注册两个工具和全局护�
 
   // 停用清理
   assert.equal(disposers.length, 1)
+})
+
+test('端云协作 worker 安全边界：禁止提权/切换模式，danger-full-access 会被降回 workspace-write', () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-worker-guard-')))
+  const { ctx, guards } = makeFakeCtx(root)
+  const handlers = []
+  const appends = []
+  const session = { append(type, payload) { appends.push([type, payload]) } }
+  ctx.on = (event, handler) => { handlers.push([event, handler]); return () => {} }
+  ctx.get = (name) => name === 'agentPresets'
+    ? { presetForSession: (s) => (s === session ? 'ondevice-worker' : 'standard') }
+    : undefined
+  ctx.sandboxPolicy.resolve = () => ({ mode: 'danger-full-access', workspaceRoot: root })
+  apply(ctx, {})
+
+  const created = handlers.find(([event]) => event === 'agent/created')
+  assert.ok(created, '应监听 agent/created')
+  created[1]({ agent: { session } })
+  assert.deepEqual(appends.at(-1).map((v) => v), ['sandbox/mode', { mode: 'workspace-write' }])
+
+  const workerGuard = guards[1]
+  const workerExec = (name, args) => ({ name, arguments: args, agent: { session } })
+  assert.ok(workerGuard(workerExec('bash', { command: 'ls', sandbox_permissions: 'danger-full-access' })))
+  assert.equal(workerGuard(workerExec('bash', { command: 'ls' })), undefined)
+  assert.ok(workerGuard(workerExec('deepsafe_sandbox', { action: 'use', mode: 'ssh-full' })))
+  assert.equal(workerGuard(workerExec('deepsafe_sandbox', { action: 'status' })), undefined)
+  assert.ok(workerGuard(workerExec('plugin_manager', { action: 'list_bundles' })))
+  assert.ok(workerGuard(workerExec('cua_run_code', { code: 'x' })))
+  assert.equal(workerGuard(workerExec('read', { file_path: 'a.txt' })), undefined)
+
+  // 远端会话不在 worker preset 时，这两个护栏都不介入
+  assert.equal(guards[1]({ name: 'bash', arguments: { command: 'ls', sandbox_permissions: 'x' }, agent: { session: {} } }), undefined)
 })
 
 test('organize_files 工具：plan / apply / undo 全流程', async () => {

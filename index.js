@@ -37,6 +37,7 @@ import {
 } from './lib/ssh.js'
 import { defaultScanRoots, scanClutter, summarizeClutter, writeScanReport } from './lib/scan.js'
 import { deepSafeState } from './lib/state.js'
+import { snapshotStatus } from './lib/status.js'
 
 export const name = 'deepsafe-harness'
 export const inject = ['tools', 'sandboxPolicy']
@@ -157,6 +158,36 @@ export function apply(ctx, config = {}) {
     })
   }
 
+  // 设置页的只读状态接口（仅当本组合包含 webServer，例如 Web / Desktop）。
+  // webServer 默认要求已认证的 Peer，浏览器同源 Cookie 会随请求发送。
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer'], (scope) => {
+      const dispose = scope.webServer.register({
+        kind: 'exact',
+        path: '/deepsafe/status',
+        resource: async () => {
+          try {
+            const payload = await snapshotStatus(deepSafeState, { sshHost })
+            return new Response(JSON.stringify(payload), {
+              status: 200,
+              headers: {
+                'content-type': 'application/json; charset=utf-8',
+                'cache-control': 'no-store',
+                'x-content-type-options': 'nosniff',
+              },
+            })
+          } catch (err) {
+            return new Response(JSON.stringify({ error: String(err?.message ?? err) }), {
+              status: 500,
+              headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+            })
+          }
+        },
+      })
+      scope.effect(() => dispose, 'deepsafe-harness: status route')
+    })
+  }
+
   function currentSshState(exec) {
     return sshStateOf(exec)
   }
@@ -224,6 +255,65 @@ export function apply(ctx, config = {}) {
 
   // 全局最终护栏：文件类工具只接受项目内相对路径；SSH 模式按远端隔离区校验。
   ctx.tools.guard(createToolGuard(ctx))
+
+  // 端云协作安全边界：本地 9B 子智能体始终被锁在 workspace-write 隔离区内工作。
+  // 它不能提权、不能切换沙箱/SSH 模式，也不能调用能改变宿主配置的工具；
+  // 超出隔离范围的操作必须通过 consult_cloud 请宿主云端模型完成或明确批准。
+  const ON_DEVICE_WORKER_PRESET = 'ondevice-worker'
+  const ON_DEVICE_WORKER_FORBIDDEN = new Set([
+    'plugin_manager',
+    'cua_run_code',
+    'workflow',
+    'subagent',
+    'subagent_fork',
+    'schedule_create',
+    'schedule_edit',
+    'schedule_view',
+    'schedule_list',
+  ])
+  function onDeviceWorker(exec) {
+    try {
+      const session = exec !== null && typeof exec === 'object' ? exec.agent?.session : undefined
+      if (session === undefined || session === null) return false
+      const presets = serviceOf(ctx, 'agentPresets')
+      return typeof presets?.presetForSession === 'function'
+        && presets.presetForSession(session) === ON_DEVICE_WORKER_PRESET
+    } catch {
+      return false
+    }
+  }
+  const onDeviceBoundaryDenial = {
+    reason:
+      '端云协作安全边界：本地 9B 子智能体不能提权、切换沙箱/SSH 模式或执行隔离区之外的改动。'
+      + '请调用 consult_cloud 向宿主云端模型说明需求，由宿主模型完成或明确批准后再继续。',
+  }
+  ctx.tools.guard((exec) => {
+    if (!onDeviceWorker(exec)) return undefined
+    const args = exec.arguments !== null && typeof exec.arguments === 'object' ? exec.arguments : {}
+    if ((exec.name === 'bash' || exec.name === 'pwsh') && args.sandbox_permissions !== undefined) {
+      return onDeviceBoundaryDenial
+    }
+    if (exec.name === 'deepsafe_sandbox' && args.action !== 'status') {
+      return onDeviceBoundaryDenial
+    }
+    if (ON_DEVICE_WORKER_FORBIDDEN.has(exec.name)) return onDeviceBoundaryDenial
+    return undefined
+  })
+  // 子智能体会继承宿主会话的 sandbox 覆盖项；如果宿主处于 danger-full-access，
+  // 在 worker 创建时立即把它的沙箱模式降回 workspace-write（其余模式保持原样）。
+  if (typeof ctx.on === 'function') {
+    ctx.on('agent/created', (payload) => {
+      const session = payload?.agent?.session
+      if (session === undefined || session === null) return
+      try {
+        const presets = serviceOf(ctx, 'agentPresets')
+        if (typeof presets?.presetForSession !== 'function') return
+        if (presets.presetForSession(session) !== ON_DEVICE_WORKER_PRESET) return
+        const policy = ctx.sandboxPolicy.resolve({ session })
+        if (policy.mode === 'danger-full-access') setSandboxMode(session, 'workspace-write')
+      } catch {}
+    })
+  }
 
   async function assertLinuxEnabled() {
     if (await components.isEnabled('linux')) return

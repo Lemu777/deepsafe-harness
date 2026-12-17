@@ -250,7 +250,7 @@
   }
 
   function ondeviceBadge(od) {
-    if (od.mode) return '<span class="badge enabled">端侧模式已开启</span>'
+    if (od.mode) return '<span class="badge enabled">端云协作已开启</span>'
     if (od.ready) return '<span class="badge installed">已下载 · 未开启</span>'
     if (od.modelInstalled) return '<span class="badge installed">模型已下载 · 缺少运行时</span>'
     return '<span class="badge idle">未下载</span>'
@@ -260,15 +260,15 @@
     const busy = state.busy || od.busy
     const parts = []
     parts.push('<button type="button" data-ondevice="1" data-action="download"'
-      + (busy || od.ready ? ' disabled' : '') + '>下载端侧模型（约 5.7 GB）</button>')
+      + (busy || od.ready ? ' disabled' : '') + '>下载端云协作模型（约 5.7 GB）</button>')
     parts.push('<button type="button" data-ondevice="1" data-action="runtime-install"'
       + (busy || !od.runtimeSupported || od.runtimeInstalled ? ' disabled' : '') + '>一键安装运行时</button>')
     parts.push('<button type="button" data-ondevice="1" data-action="runtime-remove"'
       + (busy || !od.runtimeManaged ? ' disabled' : '') + '>一键清理运行时</button>')
     parts.push('<button type="button" data-ondevice="1" data-action="enable"'
-      + (busy || !od.ready || od.mode ? ' disabled' : '') + '>开启端侧模式</button>')
+      + (busy || !od.ready || od.mode ? ' disabled' : '') + '>开启端云协作</button>')
     parts.push('<button type="button" data-ondevice="1" data-action="disable"'
-      + (busy || !od.mode ? ' disabled' : '') + '>关闭端侧模式</button>')
+      + (busy || !od.mode ? ' disabled' : '') + '>关闭端云协作</button>')
     parts.push('<button type="button" data-ondevice="1" data-action="remove"'
       + (busy || (!od.modelInstalled && !od.runtimeInstalled && !od.mode) ? ' disabled' : '') + '>移除</button>')
     return parts.join('')

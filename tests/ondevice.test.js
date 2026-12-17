@@ -96,7 +96,7 @@ function makeZip(entries) {
   return Buffer.concat([...locals, centralBuf, eocd])
 }
 
-test('端侧模型：默认未下载未开启，路径全在 on-device 固定目录', async () => {
+test('端云协作模型：默认未下载未开启，路径全在 on-device 固定目录', async () => {
   const appDir = await tempDir()
   const manager = new OnDeviceManager({ appDir, platform: 'linux', arch: 'x64' })
   const status = await manager.status()
@@ -109,7 +109,7 @@ test('端侧模型：默认未下载未开启，路径全在 on-device 固定目
   assert.equal(await manager.ensureForLaunch(), null)
 })
 
-test('端侧模型：分卷下载、MD5 校验、合并到固定目录并清理 tmp', async () => {
+test('端云协作模型：分卷下载、MD5 校验、合并到固定目录并清理 tmp', async () => {
   const appDir = await tempDir()
   const manager = new OnDeviceManager({
     appDir,
@@ -137,7 +137,7 @@ test('端侧模型：分卷下载、MD5 校验、合并到固定目录并清理 
   assert.equal(state.model.md5, md5('hello-world'))
 })
 
-test('端侧模型：分卷校验失败时清理临时文件与残留权重', async () => {
+test('端云协作模型：分卷校验失败时清理临时文件与残留权重', async () => {
   const appDir = await tempDir()
   const manager = new OnDeviceManager({
     appDir,
@@ -206,7 +206,7 @@ test('运行时解压：tar.gz 与 zip 只接受安全相对路径', () => {
   assert.deepEqual(zipFiles.map((entry) => entry.name).sort(), ['llama-server.exe', 'llama.dll'])
 })
 
-test('端侧模型：download 下载运行时+权重并剔除无关文件，remove 清理固定目录', async () => {
+test('端云协作模型：download 下载运行时+权重并剔除无关文件，remove 清理固定目录', async () => {
   const appDir = await tempDir()
   const tar = zlib.gzipSync(makeTar([
     { name: 'bin/llama-server', content: 'bin' },
@@ -240,7 +240,7 @@ test('端侧模型：download 下载运行时+权重并剔除无关文件，remo
   assert.equal((await manager.status()).runtimeInstalled, false)
 })
 
-test('端侧模式 overlay：本地 provider、编排 preset、端侧 worker 与 consult_cloud', () => {
+test('端云协作 overlay：本地 provider、编排 preset、端云协作 worker 与 consult_cloud', () => {
   const yaml = buildOnDeviceOverlay(18756)
   assert.match(yaml, /provider: deepsafe-ondevice/)
   assert.match(yaml, /baseURL: http:\/\/127\.0\.0\.1:18756\/v1/)
@@ -251,12 +251,17 @@ test('端侧模式 overlay：本地 provider、编排 preset、端侧 worker 与
   assert.match(yaml, /agentPreset: ondevice-worker/)
   assert.match(yaml, /default: ondevice/)
   assert.match(yaml, /consult_cloud|咨询/)
+  // 宿主云端模型自带工具，负责超出隔离范围的操作；两条 preset 都写明了安全边界。
+  assert.match(yaml, /host-tool-bash/)
+  assert.match(yaml, /host-tool-fs\b/)
+  assert.match(yaml, /安全边界/)
+  assert.match(yaml, /sandbox_permissions/)
   const configured = buildOnDeviceOverlay(18756, { consultProvider: 'cloud-a', consultModel: 'big' })
   assert.match(configured, /provider: "cloud-a"/)
   assert.match(configured, /model: "big"/)
 })
 
-test('端侧模式启停：未就绪拒绝开启；开启写 overlay 并启动服务；关闭停止并移除 overlay', async () => {
+test('端云协作启停：未就绪拒绝开启；开启写 overlay 并启动服务；关闭停止并移除 overlay', async () => {
   const appDir = await tempDir()
   let started = 0
   let stopped = 0
@@ -292,7 +297,7 @@ test('端侧模式启停：未就绪拒绝开启；开启写 overlay 并启动�
   await assert.rejects(() => manager.enable(), /尚未就绪/)
   await manager.download()
   const msg = await manager.enable()
-  assert.match(msg, /端侧模式已开启/)
+  assert.match(msg, /端云协作已开启/)
   assert.equal(started, 1)
   assert.equal((await manager.readState()).mode, true)
   assert.match(await fsp.readFile(manager.overlayPath, 'utf8'), /http:\/\/127\.0\.0\.1:18756\/v1/)
@@ -302,7 +307,7 @@ test('端侧模式启停：未就绪拒绝开启；开启写 overlay 并启动�
   const launched = await manager.ensureForLaunch()
   assert.equal(launched, manager.overlayPath)
   const off = await manager.disable()
-  assert.match(off, /端侧模式已关闭/)
+  assert.match(off, /端云协作已关闭/)
   assert.equal(stopped, 1)
   assert.equal(fs.existsSync(manager.overlayPath), false)
   assert.equal((await manager.readState()).mode, false)
@@ -392,11 +397,11 @@ test('consult_cloud：未单独配置时直接询问宿主云端模型；单独�
   }
 })
 
-test('端侧 launcher 使用占位密钥环境变量常量', () => {
+test('端云协作 launcher 使用占位密钥环境变量常量', () => {
   assert.equal(ONDEVICE_API_KEY_ENV, 'DEEPSAFE_ONDEVICE_API_KEY')
 })
 
-test('端侧运行时：一键安装与一键清理只动 runtime，保留权重；系统运行时不删除', async () => {
+test('端云协作运行时：一键安装与一键清理只动 runtime，保留权重；系统运行时不删除', async () => {
   const appDir = await tempDir()
   const tar = zlib.gzipSync(makeTar([
     { name: 'bin/llama-server', content: 'bin' },
@@ -453,7 +458,7 @@ test('端侧运行时：一键安装与一键清理只动 runtime，保留权重
   assert.equal(fs.existsSync(systemBin), true)
 })
 
-test('控制台：状态含端侧模型；未下载时开启返回 400；运行时安装/清理接口；页面含端侧按钮', async () => {
+test('控制台：状态含端云协作模型；未下载时开启返回 400；运行时安装/清理接口；页面含端云协作按钮', async () => {
   const appDir = await tempDir()
   const manager = new ComponentManager({ appDir, platform: 'linux', arch: 'x64', execFile: async () => { throw new Error('ENOENT') } })
   const ondevice = new OnDeviceManager({ appDir, platform: 'linux', arch: 'x64' })
@@ -461,7 +466,7 @@ test('控制台：状态含端侧模型；未下载时开启返回 400；运行�
   const handle = await startConsoleServer({ manager, ondevice, port: 0, token })
   try {
     const html = await fetch(handle.url).then((res) => res.text())
-    assert.match(html, /下载端侧模型/)
+    assert.match(html, /下载端云协作模型/)
     assert.match(html, /一键安装运行时/)
     assert.match(html, /一键清理运行时/)
     const statusRes = await fetch(`${handle.url}api/status`, { headers: { 'x-deepsafe-token': token } })

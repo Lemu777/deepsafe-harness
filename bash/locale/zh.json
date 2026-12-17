@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSafe 命令执行器",
+    "description": "开启组合包后替换内置 bash 沙箱执行器，通过 DeepSafe 的项目边界、本机沙箱或 Docker 沙箱执行命令；SSH 会话不会回落到本机 shell。"
+  }
+}

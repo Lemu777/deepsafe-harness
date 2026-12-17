@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "DeepSafe Harness",
+    "description": "面向 DeepSeek Harness 的项目内文件安全组合包。文件工具只接受项目内相对路径，并新增 organize_files、scan_clutter、deepsafe_sandbox 智能体工具，用于可撤销的自动整理、只读杂乱文件报告，以及本机、Docker 或 SSH 执行模式。在 Settings（设置）→ DeepSafe Harness 中可查看运行状态与用法；关闭此组合包会恢复默认 bash 沙箱。"
+  }
+}

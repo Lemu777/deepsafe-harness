@@ -79,6 +79,14 @@ DSH_HOME=... dsh web
 - 远端要求：有可用的 POSIX shell（`sh`/`bash`）与 Node.js；dsh 的 SSH provider 会在首次连接时自动向远端引导守护进程（缺失 Node 时会尝试安装）。`ssh-safe` 的文件护栏与远端函数已按远端 home 形态自动选择 POSIX / Windows 路径规则（盘符、UNC、`~\`、长路径 `\\?\` 前缀、大小写不敏感根比较）；但 dsh 原生 SSH provider 的守护进程引导依赖 POSIX shell，**Windows 远端主机**是否能完整跑通命令工具取决于远端 OpenSSH 默认 shell 配置，文件工具护栏逻辑本身已覆盖。
 - 在会话中让模型调用 `deepsafe_sandbox action=use mode=ssh-safe` 或 `mode=ssh-full` 进入 SSH 模式（按会话记录，切换回 `local`/`docker` 时自动取消远端选择并恢复原 sandbox 模式）。`ssh-safe` 首次进入会自动创建远端隔离区（默认 `~/deepsafe-quarantine`）。
 
+## Web 界面
+
+组合包自带一个 Web Client 插件，在 DSH 的 **Settings（设置）→ DeepSafe Harness** 注册页面；Plugins 中 **DeepSafe Harness** 的详情页也会显示同一个页面。
+
+- **运行状态**：调用 Host 注册的只读接口 `GET /deepsafe/status`（仅已认证的本机页面可访问），显示最近一次切换的执行模式、Docker 是否可用、Docker 联网、GPU、SSH 执行主机与可选组件状态。点击“刷新状态”只会重新读取快照。
+- **三个工具**：展示 `organize_files`、`scan_clutter`、`deepsafe_sandbox` 的用途，以及可以直接对助手说的示例。
+- **注意**：列出相对路径护栏、Docker 前置步骤与 SSH 会话语义。页面本身不执行命令、不改配置。
+
 ## 配置
 
 在 profile 的 `cordis.patch.yml`（或插件包内 `cordis.patch.yml`）里覆盖 `id: deepsafe` 一行的 `config`：
@@ -96,15 +104,17 @@ DSH_HOME=... dsh web
 | `sshCwd` | `~` | `ssh-full` 远端工作目录 |
 | `scan` | — | 受信任的扫描配置（可覆盖 `homedir`、`roots`、`appDir`、`staleDownloadDays`、`staleDays`、`largeFileBytes`、`maxFiles` 等；模型工具参数不能传任意路径） |
 
-### 端侧模式（可选，默认不下载）
+### 端云协作（可选，默认不下载）
 
-在 DeepSafe 本地控制台（`deepsafe console` / 桌面端）的“端侧模型（9B）”卡片按需下载并开启；默认不随包分发任何权重或二进制。所有文件固定在 `<appDir>/on-device/`：
+在 DeepSafe 本地控制台（`deepsafe console` / 桌面端）的“端云协作（9B）”卡片按需下载并开启；默认不随包分发任何权重或二进制。所有文件固定在 `<appDir>/on-device/`：
 
 - `models/ondevice-9b.gguf`：9B q4_k_m 权重（分卷下载、逐卷 MD5、合并后 MD5 校验，约 5.7 GB；来源 MiraAgent，CC BY-NC-ND 4.0，保留 `licenses/NOTICE.txt` 署名，不可商用）
-- `runtime/`：llama.cpp `llama-server` 及共享库（仅保留运行所需文件，日志在 `logs/`，临时文件在 `tmp/` 且结束即清理）。控制台支持“一键安装运行时”与“一键清理运行时”（清理只删除 `runtime/` 并关闭端侧模式，保留模型权重与许可说明）。macOS Apple Silicon 使用官方 `macos-arm64` 包（含 dylib 链接解析）；macOS Intel 暂无官方包，需先 `brew install llama.cpp`（或通过 `DEEPSAFE_LLAMA_SERVER` 指定 `llama-server` 路径），模型仍下载到固定目录，系统 `llama-server` 不会被清理删除
+- `runtime/`：llama.cpp `llama-server` 及共享库（仅保留运行所需文件，日志在 `logs/`，临时文件在 `tmp/` 且结束即清理）。控制台支持“一键安装运行时”与“一键清理运行时”（清理只删除 `runtime/` 并关闭端云协作，保留模型权重与许可说明）。macOS Apple Silicon 使用官方 `macos-arm64` 包（含 dylib 链接解析）；macOS Intel 暂无官方包，需先 `brew install llama.cpp`（或通过 `DEEPSAFE_LLAMA_SERVER` 指定 `llama-server` 路径），模型仍下载到固定目录，系统 `llama-server` 不会被清理删除
 - `state.json` / `run.json` / `dsh-mode.patch.yml`：状态、本地服务 PID/端口与自动生成的 dsh overlay
 
-开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）：云端模型只做任务编排，具体工作交给端侧子智能体（preset `ondevice-worker`）。端侧子智能体遇到复杂、不确定或连续失败时，会自动调用 `consult_cloud` 咨询云端模型；**未单独配置时直接使用宿主会话当前选中的云端模型**，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL`（或 `deepsafe-harness/consult` 插件配置的 `provider`/`model`）单独指定咨询模型。关闭端侧模式会停止本地服务并移除 overlay，新模式对新会话生效。
+开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）：云端模型只做任务编排，具体工作交给本地子智能体（preset `ondevice-worker`）。本地子智能体遇到复杂、不确定或连续失败时，会自动调用 `consult_cloud` 咨询云端模型；**未单独配置时直接使用宿主会话当前选中的云端模型**，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL`（或 `deepsafe-harness/consult` 插件配置的 `provider`/`model`）单独指定咨询模型。关闭端云协作会停止本地服务并移除 overlay，新模式对新会话生效。
+
+**安全边界**：本地 9B 子智能体只允许在 `workspace-write` 项目隔离区内工作。创建时若宿主会话是 `danger-full-access`，它会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主编排 preset 自带 bash 与文件工具，可以直接完成这类操作。
 
 ## 工具
 
@@ -139,6 +149,7 @@ DSH_HOME=... dsh web
 - **SSH 完全模式**：护栏放行所有路径，模型可直接读写 SSH 主机任意文件并执行任意命令；请仅在受信任主机使用。`organize_files` 仍只在当前远端工作目录（`sshCwd`，默认远端 home）内整理。
 - **SSH 模式下本地 shell fail-closed**：若命令因路由异常回落到本机 `ctx.shell`，会直接拒绝而不是在本机执行。
 - **安装与目录隔离**：bundled 模式只写应用数据目录（`DEEPSAFE_APP_DIR` 可覆盖）；`DSH_HOME` 默认改为应用数据目录 `dsh-home/`（显式设置 `DSH_HOME` 时仍优先），撤销栈随之落在应用数据目录。plugin 模式沿用现有 dsh 的 `DSH_HOME`（默认 `~/.dsh`，这是 dsh 自身配置目录）。`scan_clutter` 只读且报告只写应用数据目录；不会解决/移动文件，真正移动必须由用户确认后调用 `organize_files`。
+- **热切换注意事项**：在 Plugins 里关闭再启用本组合包时，若 `deepsafe-bash` 行报 `service "shell" has been registered at <SandboxBashExecutor>`，在 Plugins → DeepSafe Harness 的行列表里把该行关闭再打开一次（让旧 `shell` 服务先完全释放）即可；重启 DSH 后组合包会按正确顺序直接加载。
 - **测试环境**：本仓库单测不依赖真实 Docker/SSH（SSH 远程函数用本地 fs 模拟远端 env，验证远端护栏、远端整理与模式切换；Windows/macOS/Linux 差异通过向 `buildDockerRunArgs` / `containerWorkdirFor` / 路径函数显式传入 `platform` 做参数化验证）；VM 控制面原语（`lib/vm/observation.js`、`action-guard.js`、`events.js`）以纯函数单测验证，**未接 QEMU、未做 Windows 实机验证**；组合包另以真实 dsh `0.3.0-rc.3` web profile 在 Linux 上完成 `--dump-config` 与启动验证。**尚未实跑**：真实 Windows/macOS 宿主端到端、真实 Docker 容器（本机无 Docker daemon）、真实 SSH 主机连接（本机无 sshd）、QEMU/HVF Windows 虚拟机；这些属于环境限制，逻辑层单测已覆盖但不等价于实机 E2E。
 
 ## 开发与测试
@@ -150,6 +161,8 @@ npm test          # node --test（跨平台自动发现 tests/*.test.js，无需
 ```
 index.js          插件入口：guard + organize_files + scan_clutter + deepsafe_sandbox
 bash.js           DeepSafeBashExecutor：local 收紧 / docker exec 执行
+client.js         Web Client：Settings → DeepSafe 设置页（状态、工具说明与示例）
+lib/status.js     设置页读取的只读运行状态快照（/deepsafe/status）
 lib/appdirs.js    跨平台应用数据目录与路径规划
 lib/scan.js       只读杂乱文件扫描器、Markdown/JSON 报告与摘要
 lib/paths.js      相对路径校验与 realpath 包含检查

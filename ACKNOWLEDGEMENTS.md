@@ -25,10 +25,10 @@ DeepSafe Harness 站在许多优秀开源项目的肩膀上。我们**只借鉴�
 | [dockur/windows](https://github.com/dockur/windows) | MIT（项目页面声明） | QEMU Windows 生命周期、VNC/RDP 显示兜底、ballooning、可选网络模式 | 仅配置参考，不搬 Docker 包装 |
 | [organize-tool](https://github.com/tfeldmann/organize) | MIT（PyPI 声明） | 规则化整理（过滤器/动作）、dry-run、内容/重复规则 | 候选，未实现 |
 
-## 可选端侧模型与运行时（不随仓库分发）
+## 可选端云协作模型与运行时（不随仓库分发）
 
-- [MiraAgent](https://github.com/Lemu777/MiraAgent)（9B GGUF 权重，发布版本 v1.0.0）：许可证 **CC BY-NC-ND 4.0**。DeepSafe 不内置权重，仅由用户在本地控制台按需下载分卷、校验 MD5 合并后保存到 `<appDir>/on-device/models/ondevice-9b.gguf`，不改动权重；产品界面称“端侧模型/DeepSafe 端侧模型”，但保留 `on-device/licenses/NOTICE.txt` 中的 MiraAgent 署名与许可说明。禁止商业使用、禁止分发修改后的权重、不得移除署名。对应实现：[`lib/ondevice.js`](./lib/ondevice.js)、[`tests/ondevice.test.js`](./tests/ondevice.test.js)。
-- [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT License）：端侧模型运行时，由用户下载到 `<appDir>/on-device/runtime/`，仅保留 `llama-server` 与共享库；不随仓库分发二进制。
+- [MiraAgent](https://github.com/Lemu777/MiraAgent)（9B GGUF 权重，发布版本 v1.0.0）：许可证 **CC BY-NC-ND 4.0**。DeepSafe 不内置权重，仅由用户在本地控制台按需下载分卷、校验 MD5 合并后保存到 `<appDir>/on-device/models/ondevice-9b.gguf`，不改动权重；产品界面称“端云协作模型/DeepSafe 端云协作模型”，但保留 `on-device/licenses/NOTICE.txt` 中的 MiraAgent 署名与许可说明。禁止商业使用、禁止分发修改后的权重、不得移除署名。对应实现：[`lib/ondevice.js`](./lib/ondevice.js)、[`tests/ondevice.test.js`](./tests/ondevice.test.js)。
+- [llama.cpp](https://github.com/ggml-org/llama.cpp)（MIT License）：端云协作模型运行时，由用户下载到 `<appDir>/on-device/runtime/`，仅保留 `llama-server` 与共享库；不随仓库分发二进制。
 
 ## 基础平台
 

@@ -92,3 +92,22 @@ test('resolveWorkdir 允许项目内相对/绝对路径，拒绝项目外', () =
   fs.symlinkSync(outside, path.join(real, 'escape'))
   assert.throws(() => resolveWorkdir(root, 'escape'), PathDeniedError)
 })
+
+test('resolveWorkdir 接受经符号链接别名传入的项目内绝对路径', (t) => {
+  const root = tempDir()
+  const alias = `${root}-alias`
+  try {
+    fs.mkdirSync(path.join(root, 'sub'))
+    fs.symlinkSync(root, alias, process.platform === 'win32' ? 'junction' : 'dir')
+  } catch (err) {
+    t.skip(`当前环境无法创建目录符号链接：${err.message}`)
+    return
+  }
+  try {
+    const realSub = path.join(fs.realpathSync.native(root), 'sub')
+    assert.equal(resolveWorkdir(root, path.join(alias, 'sub')), realSub)
+    assert.equal(resolveWorkdir(alias, path.join(alias, 'sub')), realSub)
+  } finally {
+    fs.rmSync(alias, { recursive: true, force: true })
+  }
+})

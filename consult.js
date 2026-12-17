@@ -1,5 +1,5 @@
 /**
- * `consult_cloud` 工具插件：端侧子智能体遇到搞不定/复杂/不确定的任务时，
+ * `consult_cloud` 工具插件：本地子智能体遇到搞不定/复杂/不确定的任务时，
  * 自动咨询云端宿主模型。未单独配置（config 或 DEEPSAFE_CONSULT_PROVIDER/MODEL）时，
  * 直接使用宿主会话当前选中的云端模型（subagent 树根 / 默认模型选择）。
  */
@@ -104,13 +104,13 @@ async function runConsult(ctx, args, exec, config) {
       maxTokens,
       signal: controller.signal,
       system:
-        '你是云端宿主模型，正在作为顾问回答本地端侧模型的求助。'
+        '你是云端宿主模型，正在作为顾问回答本地 9B 模型的求助。'
         + '请基于给定上下文给出直接、可执行、简洁的建议或结论；'
         + '如果信息不足，明确说明需要补充什么，不要编造文件内容或执行结果。',
       messages: [
         {
           role: 'user',
-          content: [{ type: 'text', text: `端侧模型请求咨询：\n${question}${contextText}` }],
+          content: [{ type: 'text', text: `本地模型请求咨询：\n${question}${contextText}` }],
         },
       ],
     }
@@ -146,7 +146,7 @@ export function apply(ctx, config = {}) {
     name: 'consult_cloud',
     host: 'independent',
     description:
-      '向云端宿主模型咨询。端侧 9B 模型遇到超出自身能力、任务复杂、信息不足/不确定、连续失败或需要更高层判断时，'
+      '向云端宿主模型咨询。本地 9B 模型遇到超出自身能力、任务复杂、信息不足/不确定、连续失败或需要更高层判断时，'
       + '应自动调用本工具获取建议后再继续，不要反复试错或编造结果。'
       + '默认直接询问当前宿主会话的云端模型；只有单独配置了咨询模型时才使用该模型。'
       + '简单明确的任务不要调用，以免浪费 token。',
