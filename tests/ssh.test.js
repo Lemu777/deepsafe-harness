@@ -301,6 +301,39 @@ test('SSH 模式下 bash executor 拒绝回落到本机 shell', async () => {
   }
 })
 
+test('sshOrganize 冲突策略：fail 预检拒绝、skip 跳过并保留原文件、非法值报错', async () => {
+  const home = tempDir('deepsafe-ssh-conflict-')
+  const env = localEnv(home)
+  const prepared = await sshPrepare({ path: path.join(home, 'deepsafe-quarantine') }, env)
+  const root = prepared.path
+  fs.writeFileSync(path.join(root, 'a.png'), 'new')
+  fs.writeFileSync(path.join(root, 'b.txt'), 'b')
+  fs.mkdirSync(path.join(root, '图片'))
+  fs.writeFileSync(path.join(root, '图片', 'a.png'), 'old')
+
+  await assert.rejects(
+    () => sshOrganize({ action: 'apply', root, dir: '', conflict: 'fail' }, env),
+    /整理冲突：目标已存在 1 个文件（图片\/a\.png）；未移动任何文件/,
+  )
+  assert.equal(fs.existsSync(path.join(root, 'b.txt')), true)
+  assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), false)
+
+  const skipped = await sshOrganize({ action: 'apply', root, dir: '', conflict: 'skip' }, env)
+  assert.equal(skipped.moved, 1)
+  assert.equal(skipped.skipped, 1)
+  assert.equal(fs.readFileSync(path.join(root, '图片', 'a.png'), 'utf8'), 'old')
+  assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
+  assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), false)
+  assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), true)
+
+  const undone = await sshOrganize({ action: 'undo', root, dir: '' }, env)
+  assert.equal(undone.restored, 1)
+  await assert.rejects(
+    () => sshOrganize({ action: 'apply', root, dir: '', conflict: 'bad' }, env),
+    /未知的冲突策略/,
+  )
+})
+
 function permanentAbsolute() {
   return '/etc/passwd'
 }

@@ -129,3 +129,36 @@ test('deepsafe_sandbox 工具：use / network / status / start 失败路径', as
   assert.equal(deepSafeState.mode, 'local')
   assert.match(stop.summary, /切回本机隔离/)
 })
+
+test('organize_files 工具：conflict=skip 跳过冲突、conflict=fail 报错不移动', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-conflict-')))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-conflict-home-'))
+  const prevHome = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  try {
+    fs.mkdirSync(path.join(root, '图片'))
+    fs.writeFileSync(path.join(root, '图片', 'a.png'), 'old')
+    fs.writeFileSync(path.join(root, 'a.png'), 'new')
+    fs.writeFileSync(path.join(root, 'b.txt'), 'b')
+    const { ctx, registered } = makeFakeCtx(root)
+    apply(ctx, {})
+    const tool = registered.find((d) => d.name === 'organize_files')
+    const exec = { agent: { session: {} } }
+
+    await assert.rejects(
+      () => tool.execute({ action: 'apply', conflict: 'fail' }, exec),
+      /整理冲突/,
+    )
+    assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), false)
+
+    const skipped = await tool.execute({ action: 'apply', conflict: 'skip' }, exec)
+    assert.match(skipped.summary, /已整理 1 个文件，跳过 1 个冲突文件/)
+    assert.equal(fs.readFileSync(path.join(root, '图片', 'a.png'), 'utf8'), 'old')
+    assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
+    assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), false)
+    assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), true)
+  } finally {
+    if (prevHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = prevHome
+  }
+})

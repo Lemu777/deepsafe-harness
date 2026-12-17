@@ -1,6 +1,6 @@
 {
   "name": "deepsafe-harness",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Cross-platform (macOS / Linux / Windows) strict-confinement bundle for DeepSeek Harness (dsh): relative-path-only file guard, project-scoped workspace, safe auto file organizer, switchable Linux Docker sandbox (network on by default, optional GPU), and SSH safe/full modes with all file tools executed on the SSH host.",
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,8 @@
     "./guard": "./lib/guard.js",
     "./organize": "./lib/organize.js",
     "./docker": "./lib/docker.js",
-    "./ssh": "./lib/ssh.js"
+    "./ssh": "./lib/ssh.js",
+    "./vm": "./lib/vm/index.js"
   },
   "files": [
     "index.js",
@@ -19,6 +20,7 @@
     "lib/",
     "cordis.patch.yml",
     "README.md",
+    "ACKNOWLEDGEMENTS.md",
     "LICENSE"
   ],
   "dsh": {

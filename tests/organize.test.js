@@ -119,3 +119,44 @@ test('越界 dir 被拒绝', async () => {
   await assert.rejects(() => planOrganize(root, '../x'))
   await assert.rejects(() => applyOrganize(root, '/etc'))
 })
+
+test('conflict=skip 保留已存在目标并跳过冲突文件，可撤销已移动项', async () => {
+  const { root, home } = setupProject()
+  fs.mkdirSync(path.join(root, '图片'))
+  fs.writeFileSync(path.join(root, '图片', 'a.png'), 'existing')
+  const applied = await applyOrganize(root, '', { home, conflict: 'skip' })
+  assert.equal(applied.moved, 3)
+  assert.equal(applied.skipped, 1)
+  assert.deepEqual(applied.skippedItems.map((i) => i.from), ['a.png'])
+  assert.equal(fs.readFileSync(path.join(root, '图片', 'a.png'), 'utf8'), 'existing')
+  assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
+  assert.equal(fs.existsSync(path.join(root, '图片', 'd.PNG')), true)
+  assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), false)
+  assert.equal(fs.existsSync(path.join(root, '文档', 'b.pdf')), true)
+  assert.equal(fs.existsSync(path.join(root, '其他', 'c.xyz')), true)
+  const undone = await undoOrganize(root, { home })
+  assert.equal(undone.restored, 3)
+  assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
+  assert.equal(fs.existsSync(path.join(root, '图片', 'a.png')), true)
+})
+
+test('conflict=fail 预检发现冲突即报错且不移动任何文件、不写撤销栈', async () => {
+  const { root, home } = setupProject()
+  fs.mkdirSync(path.join(root, '文档'))
+  fs.writeFileSync(path.join(root, '文档', 'b.pdf'), 'existing')
+  await assert.rejects(
+    () => applyOrganize(root, '', { home, conflict: 'fail' }),
+    /整理冲突：目标已存在 1 个文件（文档\/b\.pdf）；未移动任何文件/,
+  )
+  for (const name of ['a.png', 'b.pdf', 'c.xyz', 'd.PNG']) {
+    assert.equal(fs.existsSync(path.join(root, name)), true, `${name} 不应被移动`)
+  }
+  assert.equal(fs.readFileSync(path.join(root, '文档', 'b.pdf'), 'utf8'), 'existing')
+  assert.equal(fs.existsSync(path.join(root, '图片')), false)
+  assert.equal(fs.existsSync(undoStorePath(home)), false)
+})
+
+test('conflict 非法值被拒绝', async () => {
+  const { root, home } = setupProject()
+  await assert.rejects(() => applyOrganize(root, '', { home, conflict: 'overwrite' }), /未知的冲突策略/)
+})

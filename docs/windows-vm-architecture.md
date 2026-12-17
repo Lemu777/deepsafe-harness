@@ -2,7 +2,7 @@
 
 目标：在 macOS Apple Silicon 上由 deepsafe-harness 管理一台 Windows 11 ARM64 虚拟机，在虚拟机内完成鼠标/键盘操作与软件测试自动化。路线：**混合模式**——确定性的 UI 自动化优先，视觉 computer-use 作为探索与失败兜底。
 
-状态：架构设计稿，未实现（已吸收 Cua Driver、Magentic-UI、UFO、WindowsAgentArena、OpenHands 等开源机制，见 [开源借鉴清单](./open-source-adaptation.md)）。当前 Linux 开发沙箱无法验证 HVF/Windows VM，实机验收必须在目标 Mac 上完成。
+状态：控制面协议原语已实现并单测（`lib/vm/observation.js` 观测/capture/elementToken/TTL/`effect`/`escalation`、`lib/vm/action-guard.js` 审批与中断/人工接管、`lib/vm/events.js` 项目内 JSONL 事件日志与脱敏，见 `tests/vm-*.test.js`）；QEMU/HVF/Windows 实机、`manager.js`/`qemu.js`/`screen.js`/`input.js`/`guest.js` 与 UIA helper 尚未实现，未做 Windows 实机验证。已吸收 Cua Driver、Magentic-UI、UFO、WindowsAgentArena、OpenHands 等开源机制，见 [开源借鉴清单](./open-source-adaptation.md) 与 [致谢名单](../ACKNOWLEDGEMENTS.md)。当前 Linux 开发沙箱无法验证 HVF/Windows VM，实机验收必须在目标 Mac 上完成。
 
 ## 1. 边界与硬约束
 
@@ -140,7 +140,7 @@ restore(clean) 或 start
 - 并发：按项目根目录 key 管理 VM，同一项目默认同时只允许 1 台；不同项目用独立 runDir、随机 hostfwd 端口、独立 QMP socket；全局受 `maxParallel` 限制。插件卸载时停止所有 VM、删除 socket 与锁文件。
 - 失败即关闭：QEMU 不存在、架构不匹配（非 arm64 host）、镜像缺失、swtpm 缺失、SSH 启动超时、截图像素不符，都返回明确错误，不静默降级到本机操作。
 
-## 6. 代码落点（实施时）
+## 6. 代码落点（✅ 已实现纯原语 / ⏳ 待实施）
 
 ```
 lib/vm/qmp.js          Unix socket 上的 QMP 行协议（connect / command / event，超时与断开处理）
@@ -148,9 +148,9 @@ lib/vm/qemu.js         QEMU argv 构造（纯函数）、进程启动/停止、o
 lib/vm/guest.js        ssh/scp 封装、known_hosts/密钥、guest 路径校验、exec/upload/download
 lib/vm/screen.js       PPM 解析与 PNG 编码（node:zlib）
 lib/vm/input.js        坐标→usb-tablet 映射、qcode 表、点击/拖拽/滚动/按键原语
-lib/vm/observation.js  capture 存储、elementToken、TTL/一次性校验、compact ui_tree 格式化
-lib/vm/action-guard.js 审批策略、高风险动作分类、中断/人工接管状态
-lib/vm/events.js       append-only JSONL 事件日志与敏感字段脱敏
+lib/vm/observation.js  ✅ capture 存储、elementToken、TTL/一次性校验、compact ui_tree、effect/escalation
+lib/vm/action-guard.js ✅ 审批策略、高风险动作分类、中断/人工接管状态
+lib/vm/events.js       ✅ append-only JSONL 事件日志与敏感字段脱敏（项目内路径护栏）
 lib/vm/uia-helper.ps1  guest 内 UIA/Win32/PowerShell helper（交互式桌面会话运行）
 lib/vm/manager.js      VM 注册表、生命周期、快照/恢复、并行上限、清理、状态汇总
 tests/vm-*.test.js     mock QMP、argv 纯函数、坐标映射、PPM→PNG、观测 token/TTL、审批、事件脱敏、护栏路径
@@ -163,7 +163,7 @@ cordis.patch.yml       deepsafe.config.vm 默认配置
 ## 7. 分阶段交付与验收
 
 - **Phase 0 黄金镜像准备（人工/一次性）**：制作 Windows 11 ARM64 镜像，安装 virtio-win ARM64 驱动、OpenSSH Server、公钥、自动登录、固定分辨率/100% 缩放、关闭锁屏/睡眠/更新重启/BitLocker；安装 swtpm；配置 UIA helper 在交互式用户会话自启动；确认 `qemu-system-aarch64` 来自 Homebrew 可用。
-- **Phase 1 控制面（纯单测可验证）**：QMP 协议、QEMU argv、overlay 管理、PPM→PNG、坐标映射、按键映射、路径护栏；观测/`elementToken`/`captureId` TTL 与一次性规则、审批策略、事件日志脱敏；用 mock Unix socket 做单测。
+- **Phase 1 控制面（纯单测可验证）**：✅ 观测/`elementToken`/`captureId` TTL 与一次性规则、`ui_tree` 精简摘要、`effect`/`escalation`、审批策略、中断/人工接管、事件日志脱敏（已实现并单测）；⏳ QMP 协议、QEMU argv、overlay 管理、PPM→PNG、坐标映射、按键映射、路径护栏；用 mock Unix socket 做单测。
 - **Phase 2 工具闭环（需目标 Mac 实机验收）**：启动/停止/恢复、截图尺寸校验、鼠标点击、键盘输入、文本输入、SSH exec、upload/download、清理。
   - 验收 1：启动 Windows VM，等待 SSH 就绪，截图成功且尺寸与配置一致。
   - 验收 2：打开记事本，`ui_tree` 得到 `elementToken`，输入中英文文本并回读断言；过期/重用 capture 与旧 token 被结构化拒绝。

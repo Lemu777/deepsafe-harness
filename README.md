@@ -4,7 +4,7 @@
 
 - **严格文件边界**：所有文件类工具只允许传入**项目内相对路径**；绝对路径、`~`、`..`、NUL、盘符、符号链接逃逸一律拒绝（`DEEPSAFE_PATH_DENIED`）。护栏挂在 `ctx.tools.guard`——最终否决层，任何审批都无法绕过。
 - **项目制管理**：边界 = 当前会话的项目工作区（`ctx.sandboxPolicy.resolve({session}).workspaceRoot`）。复用 dsh 的工作目录/会话机制与官方桌面端的项目管理，切换项目即切换边界。
-- **自动分门别类**：新工具 `organize_files`（`plan` / `apply` / `undo`），按 12 类目（图片/文档/表格/演示文稿/音频/视频/压缩包/代码/安装包/字体/数据/其他）整理项目目录第一层文件；重名自动改名 `name (1).ext`；撤销栈落盘在 `$DSH_HOME/deepsafe/organize-undo.json`；不碰隐藏文件与子目录。
+- **自动分门别类**：新工具 `organize_files`（`plan` / `apply` / `undo`），按 12 类目（图片/文档/表格/演示文稿/音频/视频/压缩包/代码/安装包/字体/数据/其他）整理项目目录第一层文件；目标已存在时支持 `conflict: rename|skip|fail`（默认自动改名 `name (1).ext`，`skip` 跳过冲突，`fail` 预检后整批拒绝、不移动任何文件）；撤销栈落盘在 `$DSH_HOME/deepsafe/organize-undo.json`；不碰隐藏文件与子目录。
 - **四种执行模式**：
   - `local`：沿用 dsh 本机隔离（macOS Seatbelt / Linux bwrap·Landlock / Windows ACL），并把 `danger-full-access` 强制降回 `workspace-write`（可用 `allowEscalation: true` 放开）。
   - `docker`：Linux Docker 沙箱（macOS/Windows 使用 Docker Desktop 的 Linux containers 模式），只把**当前项目目录**挂载进容器，容器内看不到宿主项目外的文件；命令经 `docker exec -i -w <workdir> <cid> bash -c <command>` 执行。macOS/Linux 下按宿主同路径挂载；Windows 下因盘符冒号与 Docker 语法冲突，改用 `--mount type=bind,source=<宿主项目路径>,target=/workspace[,readonly]`，容器内工作目录映射为 `/workspace/...`。
@@ -71,6 +71,7 @@ DSH_HOME=... dsh web
 - `action: apply`：按类目移动（目标目录如 `图片/`、`文档/`、`代码/`、`其他/`）。
 - `action: undo`：撤销当前项目最近一次 `apply`。
 - `dir`：项目内相对目录（可选，默认项目根）。
+- `conflict`：目标已存在时的策略：`rename`（默认，改名 `name (1).ext`）、`skip`（跳过冲突并保留原文件）、`fail`（预检发现冲突即报错，不移动任何文件）；本地与 SSH 模式一致。
 
 ### `deepsafe_sandbox`
 - `action: status`：查看执行模式、SSH 主机/当前远端目录、Docker 可用性、联网、GPU、运行中容器、项目目录。
@@ -89,7 +90,7 @@ DSH_HOME=... dsh web
 - **SSH 安全模式**：文件工具参数按远端隔离区做词法校验并拒绝绝对路径、`~`、`..`；写入由远端 dsh sandbox（`workspace-write` → 隔离区）与 realpath fence 兜底；`sshOrganize` 远端函数自身也会 canonical 校验目标仍在隔离区内并跳过符号链接。读取护栏为词法层，隔离区内若人为放置指向外部的符号链接，读取可能跟随（与 dsh `workspace-write` 的读语义一致）；远端 bash 需要远端 Linux 具备 bwrap/Landlock 等沙箱执行器，否则 dsh 会 fail-closed 拒绝命令（macOS 远端仅文件工具可用隔离区限制）。升级 `danger-full-access` 仍需 dsh 审批确认，审批通过后可越出隔离区。切换回 `local`/`docker` 或 `action=stop` 会取消远端选择并恢复进入前的 sandbox 模式。
 - **SSH 完全模式**：护栏放行所有路径，模型可直接读写 SSH 主机任意文件并执行任意命令；请仅在受信任主机使用。`organize_files` 仍只在当前远端工作目录（`sshCwd`，默认远端 home）内整理。
 - **SSH 模式下本地 shell fail-closed**：若命令因路由异常回落到本机 `ctx.shell`，会直接拒绝而不是在本机执行。
-- **测试环境**：本仓库单测不依赖真实 Docker/SSH（SSH 远程函数用本地 fs 模拟远端 env，验证远端护栏、远端整理与模式切换；Windows/macOS/Linux 差异通过向 `buildDockerRunArgs` / `containerWorkdirFor` / 路径函数显式传入 `platform` 做参数化验证）；组合包另以真实 dsh `0.3.0-rc.3` web profile 在 Linux 上完成 `--dump-config` 与启动验证。**尚未实跑**：真实 Windows/macOS 宿主端到端、真实 Docker 容器（本机无 Docker daemon）、真实 SSH 主机连接（本机无 sshd）；这些属于环境限制，逻辑层单测已覆盖但不等价于实机 E2E。
+- **测试环境**：本仓库单测不依赖真实 Docker/SSH（SSH 远程函数用本地 fs 模拟远端 env，验证远端护栏、远端整理与模式切换；Windows/macOS/Linux 差异通过向 `buildDockerRunArgs` / `containerWorkdirFor` / 路径函数显式传入 `platform` 做参数化验证）；VM 控制面原语（`lib/vm/observation.js`、`action-guard.js`、`events.js`）以纯函数单测验证，**未接 QEMU、未做 Windows 实机验证**；组合包另以真实 dsh `0.3.0-rc.3` web profile 在 Linux 上完成 `--dump-config` 与启动验证。**尚未实跑**：真实 Windows/macOS 宿主端到端、真实 Docker 容器（本机无 Docker daemon）、真实 SSH 主机连接（本机无 sshd）、QEMU/HVF Windows 虚拟机；这些属于环境限制，逻辑层单测已覆盖但不等价于实机 E2E。
 
 ## 开发与测试
 
@@ -105,6 +106,7 @@ lib/guard.js      ctx.tools.guard 护栏与 workspaceRoot 解析
 lib/organize.js   分类、计划、执行、撤销栈
 lib/docker.js     Docker 沙箱生命周期与 docker run/exec argv
 lib/ssh.js        SSH 模式：远端路径护栏 + prepare/organize 远程函数
+lib/vm/           Windows VM 控制面原语：observation / action-guard / events
 lib/state.js      跨插件共享运行态（含按会话 SSH 状态）
 cordis.patch.yml  组合包 patch 层（含 SSH 执行主机三件套）
 tests/            单元测试（node:test）
@@ -112,9 +114,9 @@ tests/            单元测试（node:test）
 
 ## 路线图（进行中，欢迎共建）
 
-- **Windows 虚拟机 + 混合 Computer Use（设计稿，未实现）**：在 macOS Apple Silicon 上用 QEMU/HVF 运行 Windows 11 ARM64 虚拟机，通过 QMP 注入键鼠/抓屏、SSH 进入 guest 执行确定性 UIA 自动化，视觉 computer-use 作为兜底。详见 [docs/windows-vm-architecture.md](./docs/windows-vm-architecture.md)；开源项目借鉴清单见 [docs/open-source-adaptation.md](./docs/open-source-adaptation.md)。
+- **Windows 虚拟机 + 混合 Computer Use（控制面原语已实现，QEMU 实机集成待完成）**：在 macOS Apple Silicon 上用 QEMU/HVF 运行 Windows 11 ARM64 虚拟机，通过 QMP 注入键鼠/抓屏、SSH 进入 guest 执行确定性 UIA 自动化，视觉 computer-use 作为兜底。当前已实现并单测 `lib/vm/observation.js`（capture/elementToken/TTL/一次性、compact `ui_tree`、`effect`/`escalation`）、`lib/vm/action-guard.js`（`off|risky|all` 审批、中断/人工接管）、`lib/vm/events.js`（项目内 JSONL 事件日志与脱敏）；`manager.js`/`qemu.js`/`screen.js`/`input.js`/`guest.js` 与 Windows 实机待目标 Mac 完成。详见 [docs/windows-vm-architecture.md](./docs/windows-vm-architecture.md)；开源项目借鉴清单见 [docs/open-source-adaptation.md](./docs/open-source-adaptation.md)，致谢见 [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md)。
 - 跨平台实机验证（Windows / macOS / Docker / SSH）与社区适配仍在进行，欢迎提交 Issue / PR 一起维护。
 
-## License
+## 致谢与 License
 
-[MIT](./LICENSE)
+开源项目借鉴与致谢名单见 [ACKNOWLEDGEMENTS.md](./ACKNOWLEDGEMENTS.md)。本项目以 [MIT](./LICENSE) 许可发布。

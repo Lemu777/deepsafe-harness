@@ -188,13 +188,26 @@ export function apply(ctx, config = {}) {
   ctx.tools.guard(createToolGuard(ctx))
 
   async function runOrganize(args, exec, session) {
+    const applySummary = (result, prefix) => {
+      const skipped = result.skipped ?? 0
+      if (result.moved === 0 && skipped === 0) return '没有需要整理的文件。'
+      const lines = result.moves.map((m) => `- ${m.from} → ${m.to}`)
+      const skippedNote = skipped > 0 ? `，跳过 ${skipped} 个冲突文件` : ''
+      const body = lines.length > 0 ? `\n${lines.join('\n')}` : ''
+      return `${prefix}整理 ${result.moved} 个文件${skippedNote}：${body}\n可用 organize_files action=undo 撤销本次整理。`
+    }
     const sshState = currentSshState(exec)
     if (sshState !== undefined) {
       if (sshRuntime === null) {
         throw new Error('DeepSafe SSH：远程整理函数未就绪（exec-host 不可用）')
       }
       const handle = sshRuntime.execHosts.handle(sshState.handle ?? sshHandle)
-      const remoteArgs = { action: args.action, root: sshState.root, dir: args.dir ?? '' }
+      const remoteArgs = {
+        action: args.action,
+        root: sshState.root,
+        dir: args.dir ?? '',
+        conflict: args.conflict ?? 'rename',
+      }
       const runOptions = { signal: remoteSignal(exec) }
       if (sshState.mode === 'ssh-safe') {
         runOptions.sandbox = { mode: 'workspace-write', workspaceRoot: sshState.root }
@@ -204,15 +217,7 @@ export function apply(ctx, config = {}) {
         return { action: 'plan', mode: deepSafeState.mode, summary: formatPlan(result) }
       }
       if (args.action === 'apply') {
-        if (result.moved === 0) {
-          return { action: 'apply', mode: deepSafeState.mode, summary: '没有需要整理的文件。' }
-        }
-        const lines = result.moves.map((m) => `- ${m.from} → ${m.to}`)
-        return {
-          action: 'apply',
-          mode: deepSafeState.mode,
-          summary: `已在 SSH 主机整理 ${result.moved} 个文件：\n${lines.join('\n')}\n可用 organize_files action=undo 撤销本次整理。`,
-        }
+        return { action: 'apply', mode: deepSafeState.mode, summary: applySummary(result, '已在 SSH 主机') }
       }
       const summary = result.restored === 0 && result.skipped === 0
         ? 'SSH 主机上没有可撤销的整理记录。'
@@ -226,16 +231,11 @@ export function apply(ctx, config = {}) {
       return { action: 'plan', mode: deepSafeState.mode, summary: formatPlan(result) }
     }
     if (args.action === 'apply') {
-      const result = await applyOrganize(root, dir, { home: dshHome(process.env) })
-      if (result.moved === 0) {
-        return { action: 'apply', mode: deepSafeState.mode, summary: '没有需要整理的文件。' }
-      }
-      const lines = result.moves.map((m) => `- ${m.from} → ${m.to}`)
-      return {
-        action: 'apply',
-        mode: deepSafeState.mode,
-        summary: `已整理 ${result.moved} 个文件：\n${lines.join('\n')}\n可用 organize_files action=undo 撤销本次整理。`,
-      }
+      const result = await applyOrganize(root, dir, {
+        home: dshHome(process.env),
+        conflict: args.conflict ?? 'rename',
+      })
+      return { action: 'apply', mode: deepSafeState.mode, summary: applySummary(result, '已') }
     }
     const result = await undoOrganize(root, { home: dshHome(process.env) })
     const summary = result.restored === 0 && result.skipped === 0
@@ -249,8 +249,9 @@ export function apply(ctx, config = {}) {
     host: 'independent',
     description:
       '在当前项目内按文件类型自动分门别类整理文件。action=plan 只预览不移动；'
-      + 'action=apply 执行移动（目标分类子目录如 图片/文档/表格/代码/其他，重名自动加 (1)）；'
+      + 'action=apply 执行移动（目标分类子目录如 图片/文档/表格/代码/其他，重名策略由 conflict 决定）；'
       + 'action=undo 撤销本项目最近一次 apply。dir 为项目内相对目录，省略表示项目根目录。'
+      + 'conflict：rename=自动改名 name (1).ext（默认），skip=跳过已存在的目标文件，fail=发现冲突即报错且不移动任何文件。'
       + '只能操作当前项目目录，不递归、不碰隐藏文件。SSH 模式下在 SSH 主机的当前隔离区/工作目录执行。',
     parameters: {
       action: {
@@ -262,6 +263,11 @@ export function apply(ctx, config = {}) {
       dir: {
         type: 'string',
         description: '项目内相对目录（可选，默认项目根目录）',
+      },
+      conflict: {
+        type: 'string',
+        enum: ['rename', 'skip', 'fail'],
+        description: '目标已存在时的策略：rename=自动改名（默认），skip=跳过冲突文件，fail=报错且不移动任何文件',
       },
     },
     output: { schema: OUTPUT_SCHEMA, render: renderSummary },
