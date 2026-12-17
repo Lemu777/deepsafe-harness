@@ -200,6 +200,23 @@ export function apply(ctx, config = {}) {
       runtimeInstalled: status?.runtimeInstalled === true,
     }
   }
+  // configEditor 修改 agent-preset-registry 后，Loader 会重建 preset 定义；已绑定旧定义的
+  // 活跃 agent 需要 rebind 回它当前记录的 preset，否则会暂时失去工具。
+  async function restoreLivePresets() {
+    const presets = serviceOf(ctx, 'agentPresets')
+    const agents = serviceOf(ctx, 'agents')
+    if (presets === undefined || agents === undefined) return
+    for (const agent of agents.list()) {
+      let id
+      try {
+        id = presets.composedPreset(agent.ctx) ?? presets.presetForSession(agent.session)
+      } catch { continue }
+      if (typeof id !== 'string' || id === '') continue
+      try { await presets.recompose(agent.ctx, id) } catch (err) {
+        try { ctx.logger?.warn?.(`deepsafe: 恢复 ${id} preset 失败: ${String(err?.message ?? err)}`) } catch {}
+      }
+    }
+  }
   async function setOnDeviceEnabled(enabled) {
     const editor = serviceOf(ctx, 'configEditor')
     const presets = serviceOf(ctx, 'agentPresets')
@@ -215,14 +232,36 @@ export function apply(ctx, config = {}) {
       await mgr.enable()
       const overlay = await fsp.readFile(mgr.overlayPath, 'utf8')
       await syncOnDeviceBlock(overlay)
-      await editor.edit(entry, (current) => ({ ...current, default: 'ondevice' }))
+      // selectedDefault 是 volatile：更新它不会重启 agent-preset-registry 服务，
+      // 因此不会破坏已绑定 preset 的活跃会话（不会出现 dsh-scope 重新绑定冲突）。
+      await editor.edit(entry, (current) => ({ ...current, selectedDefault: 'ondevice' }))
     } else {
       await mgr.disable()
       const fallback = before !== null && before !== 'ondevice' ? before : onDeviceFallbackDefault
-      await editor.edit(entry, (current) => ({ ...current, default: fallback || 'standard' }))
+      await editor.edit(entry, (current) => ({ ...current, selectedDefault: fallback || 'standard' }))
     }
     return await onDeviceState()
   }
+  ctx.tools.register(defineTool({
+    name: 'deepsafe_ondevice',
+    host: 'independent',
+    description: '端云协作（本地 9B 模型）开关：action=status 查看状态；action=enable 启动本地 llama-server 并把新会话默认 preset 设为 ondevice；action=disable 停止本地服务并恢复默认 preset。',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['status', 'enable', 'disable'] },
+    },
+    output: { schema: OUTPUT_SCHEMA, render: renderSummary },
+    async execute(args) {
+      let state
+      if (args.action === 'enable') state = await setOnDeviceEnabled(true)
+      else if (args.action === 'disable') state = await setOnDeviceEnabled(false)
+      else state = await onDeviceState()
+      return {
+        action: args.action,
+        mode: state.enabled ? 'ondevice' : 'off',
+        summary: `端云协作：${state.enabled ? '已开启' : '已关闭'}（默认 preset：${state.defaultPreset ?? '未知'}；本地服务：${state.running ? '运行中' : '未运行'}；模型与运行时：${state.ready ? '就绪' : '未就绪'}）。`,
+      }
+    },
+  }))
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (scope) => {
       const dispose = scope.webServer.register({
