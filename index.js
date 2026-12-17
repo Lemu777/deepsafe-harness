@@ -12,8 +12,11 @@
  *   两种模式的所有文件/命令工具都由 dsh 路由到 SSH 主机执行。
  * - 自动分门别类 = 新工具 organize_files（plan / apply / undo，落盘撤销栈；SSH 模式下远端执行）。
  */
+import os from 'node:os'
+import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { appPaths, resolveAppDir } from './lib/appdirs.js'
 import { DockerSandbox } from './lib/docker.js'
 import { createToolGuard, sshStateOf, workspaceRootOf } from './lib/guard.js'
 import {
@@ -31,6 +34,7 @@ import {
   sshOrganize,
   sshPrepare,
 } from './lib/ssh.js'
+import { defaultScanRoots, scanClutter, summarizeClutter, writeScanReport } from './lib/scan.js'
 import { deepSafeState } from './lib/state.js'
 
 export const name = 'deepsafe-harness'
@@ -43,6 +47,22 @@ const OUTPUT_SCHEMA = {
     action: { type: 'string', required: true },
     mode: { type: 'string', required: true },
     summary: { type: 'string', required: true },
+  },
+}
+
+const SCAN_OUTPUT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    action: { type: 'string', required: true },
+    mode: { type: 'string', required: true },
+    summary: { type: 'string', required: true },
+    reportPath: { type: 'string' },
+    inventoryPath: { type: 'string' },
+    totalFiles: { type: 'number' },
+    clutterCount: { type: 'number' },
+    clutterBytes: { type: 'number' },
+    truncated: { type: 'boolean' },
   },
 }
 
@@ -104,6 +124,7 @@ export function apply(ctx, config = {}) {
   const sshCwd = typeof options.sshCwd === 'string' && options.sshCwd.length > 0
     ? options.sshCwd
     : '~'
+  const scanConfig = options.scan !== null && typeof options.scan === 'object' ? options.scan : {}
 
   // SSH 远程函数注册：等 exec-host 服务就绪后绑定（不阻塞本地/Docker 模式）。
   let sshRuntime = null
@@ -274,6 +295,74 @@ export function apply(ctx, config = {}) {
     async execute(args, exec) {
       const session = exec !== null && typeof exec === 'object' ? exec.agent?.session : undefined
       return runOrganize(args, exec, session)
+    },
+  }))
+
+  async function runScan(args) {
+    const appDir = typeof scanConfig.appDir === 'string' && scanConfig.appDir.length > 0
+      ? path.resolve(scanConfig.appDir)
+      : resolveAppDir(process.env)
+    const paths = appPaths({ appDir })
+    const baseRoots = Array.isArray(scanConfig.roots) && scanConfig.roots.length > 0
+      ? scanConfig.roots
+      : defaultScanRoots({
+          homedir: typeof scanConfig.homedir === 'string' && scanConfig.homedir.length > 0 ? scanConfig.homedir : os.homedir(),
+          env: process.env,
+          platform: process.platform,
+        })
+    const knownKeys = baseRoots.map((root) => root.key)
+    let roots = baseRoots
+    if (typeof args.roots === 'string' && args.roots.trim().length > 0) {
+      const requested = args.roots.split(',').map((key) => key.trim()).filter((key) => key.length > 0)
+      for (const key of requested) {
+        if (!knownKeys.includes(key)) {
+          throw new Error(`scan_clutter：未知扫描根 ${key}（可选：${knownKeys.join(', ')}）`)
+        }
+      }
+      roots = baseRoots.filter((root) => requested.includes(root.key))
+      if (roots.length === 0) throw new Error('scan_clutter：扫描根不能为空')
+    }
+    const result = await scanClutter({ ...scanConfig, roots, appDir })
+    let reportPaths = null
+    if (args.report !== false) {
+      const stamp = result.scannedAt.replace(/[:.]/g, '-')
+      reportPaths = await writeScanReport(result, path.join(paths.reportsDir, `scan-${stamp}`))
+    }
+    return {
+      action: 'scan',
+      mode: deepSafeState.mode,
+      summary: summarizeClutter(result, reportPaths),
+      ...(reportPaths === null ? {} : { reportPath: reportPaths.reportPath, inventoryPath: reportPaths.inventoryPath }),
+      totalFiles: result.totalFiles,
+      clutterCount: result.clutterCount,
+      clutterBytes: result.clutterBytes,
+      truncated: result.truncated,
+    }
+  }
+
+  ctx.tools.register(defineTool({
+    name: 'scan_clutter',
+    host: 'independent',
+    description:
+      '只读扫描本机常见杂乱目录并给出可解释清单与报告：默认递归扫描 Desktop/Downloads/Documents，'
+      + '以及 home 顶层文件；不跟随符号链接、跳过隐藏项与系统/依赖目录。'
+      + '只读扫描：不会移动、改名或删除任何文件，也不会在被扫描目录中创建文件；'
+      + '报告与索引只写入 DeepSafe 应用数据目录的 reports/ 下。'
+      + 'roots 可选 desktop,downloads,documents,home 的逗号分隔子集；report=false 可不生成报告文件。'
+      + '扫描结果用于定位杂乱文件，实际整理仍需显式调用 organize_files 由用户确认。',
+    parameters: {
+      roots: {
+        type: 'string',
+        description: '扫描根子集（逗号分隔）：desktop,downloads,documents,home；省略表示全部默认根',
+      },
+      report: {
+        type: 'boolean',
+        description: '是否在应用数据目录写入 report.md 与 inventory.json（默认 true）',
+      },
+    },
+    output: { schema: SCAN_OUTPUT_SCHEMA, render: renderSummary },
+    async execute(args) {
+      return runScan(args)
     },
   }))
 

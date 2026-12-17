@@ -2,6 +2,8 @@
 
 基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）的**组合包（bundle）插件**，不 fork、不改 dsh 核心，复用其现有子系统实现。**兼容 macOS / Linux / Windows**（宿主端跨平台；SSH 安全模式路径护栏同时适配 POSIX 与 Windows 远端）。
 
+- **跨平台一键安装（两种模式）**：`install.sh` / `install.ps1` / `install.cmd` 调用同一个 Node 安装器（要求系统已有 Node.js ≥ 22）：`--mode bundled` 一键把 dsh 运行时 + 插件 + 启动器装进系统应用数据目录（不写工作/生活目录、不写全局 `node_modules`）；`--mode plugin` 复用已有 dsh，只复制插件并注册到现有 profile。所有自有状态（`DSH_HOME`、报告、撤销栈、缓存、日志）默认落应用数据目录：macOS `~/Library/Application Support/DeepSafeHarness`、Windows `%LOCALAPPDATA%\DeepSafeHarness`、Linux `$XDG_DATA_HOME/deepsafe-harness`（或 `~/.local/share/deepsafe-harness`）。
+- **明确找到所有杂乱文件（只读扫描）**：新工具 `scan_clutter` 默认只读扫描 Desktop / Downloads / Documents（递归）与 home 顶层文件，按规则解释每个文件为何杂乱（根层散落、安装包、临时残留、陈旧下载、长期未动、超大文件、重复内容），报告与清单写入应用数据目录 `reports/`，**绝不在被扫描目录创建或修改任何东西**；确认整理再用 `organize_files` 移动并可撤销。
 - **严格文件边界**：所有文件类工具只允许传入**项目内相对路径**；绝对路径、`~`、`..`、NUL、盘符、符号链接逃逸一律拒绝（`DEEPSAFE_PATH_DENIED`）。护栏挂在 `ctx.tools.guard`——最终否决层，任何审批都无法绕过。
 - **项目制管理**：边界 = 当前会话的项目工作区（`ctx.sandboxPolicy.resolve({session}).workspaceRoot`）。复用 dsh 的工作目录/会话机制与官方桌面端的项目管理，切换项目即切换边界。
 - **自动分门别类**：新工具 `organize_files`（`plan` / `apply` / `undo`），按 12 类目（图片/文档/表格/演示文稿/音频/视频/压缩包/代码/安装包/字体/数据/其他）整理项目目录第一层文件；目标已存在时支持 `conflict: rename|skip|fail`（默认自动改名 `name (1).ext`，`skip` 跳过冲突，`fail` 预检后整批拒绝、不移动任何文件）；撤销栈落盘在 `$DSH_HOME/deepsafe/organize-undo.json`；不碰隐藏文件与子目录。
@@ -18,7 +20,36 @@
 
 ## 安装
 
-前置：DeepSeek Harness ≥ `0.3.0-rc.3`（CLI 或桌面端）。
+前置：系统已有 **Node.js ≥ 22**（安装器不自动下载 Node）。首次 bundled 安装需联网下载 dsh 运行时；plugin 模式需已有 DeepSeek Harness ≥ `0.3.0-rc.3`。
+
+### 方式 A：一键安装 dsh + 插件（`bundled`，默认）
+
+macOS / Linux：
+
+```bash
+./install.sh                 # 等价于 --mode bundled
+./install.sh --dry-run       # 只看计划，不写文件、不执行 npm/dsh
+./install.sh --profile desktop   # 指定 profile，默认 web
+```
+
+Windows（双击 `install.cmd`，或在 PowerShell 中）：
+
+```powershell
+.\install.ps1 -Mode bundled -DryRun   # 或直接双击 install.cmd
+```
+
+安装器把 dsh 运行时、插件副本、`DSH_HOME`、启动器装进应用数据目录 `.../DeepSafeHarness/`（运行时 `runtime/`、插件 `app/`、状态 `dsh-home/`、启动器 `bin/deepsafe[.cmd]`、报告 `reports/`），不写工作/生活目录与全局 `node_modules`。之后直接运行 `bin/deepsafe`（或 `deepsafe.cmd`）即可启动已带插件的 dsh；移除应用数据目录即卸载。
+
+### 方式 B：已有 dsh，仅安装插件（`plugin`）
+
+```bash
+./install.sh --mode plugin                  # 使用 PATH 中的 dsh，沿用现有 DSH_HOME
+./install.sh --mode plugin --dsh-bin /path/to/dsh-or/lib/bin.js --profile desktop
+```
+
+Windows：`.\install.ps1 -Mode plugin`（或 `install.cmd --mode plugin`）。该模式不下载 dsh 运行时，只把插件副本放到应用数据目录 `app/` 并向现有 dsh 的 profile 注册（写入现有 `DSH_HOME`，默认 `~/.dsh`，不覆盖）；启动器 `deepsafe` 直接转发给你现有的 dsh。卸载：移除应用数据目录并执行 `dsh plugin --profile <profile> remove deepsafe-harness`。
+
+### 手动安装（最小化）
 
 ```bash
 # Web/CLI 配置档
@@ -63,8 +94,15 @@ DSH_HOME=... dsh web
 | `sshHandle` | `deepsafe-ssh` | SSH 执行主机 handle（须与 `exec-host-ssh` 的 `handle` 一致） |
 | `sshQuarantine` | `~/deepsafe-quarantine` | `ssh-safe` 远端隔离区（`~` 为远端 home） |
 | `sshCwd` | `~` | `ssh-full` 远端工作目录 |
+| `scan` | — | 受信任的扫描配置（可覆盖 `homedir`、`roots`、`appDir`、`staleDownloadDays`、`staleDays`、`largeFileBytes`、`maxFiles` 等；模型工具参数不能传任意路径） |
 
 ## 工具
+
+### `scan_clutter`（只读扫描，先看清再整理）
+- 默认范围：`desktop` / `downloads` / `documents` 递归，`home` 仅顶层文件；Windows 下若存在 `OneDrive/Desktop`、`OneDrive/Documents` 会优先扫 OneDrive。跳过隐藏项、符号链接、系统/依赖目录（`node_modules`、`.git`、`Library`、`AppData`、`.deepsafe` 等）与自身应用数据目录。
+- 规则原因：`loose_at_root`（根层散落文件）、`installer`（dmg/pkg/exe/msi/deb/rpm/appimage/apk/iso/img）、`temp_leftover`（tmp/part/crdownload/bak/old/swp 等）、`stale_download`（Downloads 根 ≥30 天）、`stale_file`（其他 ≥180 天）、`large_file`（≥1 GiB）、`duplicate`（同大小文件流式 sha256 相同）。
+- 参数：`roots`（可选，逗号分隔子集 `desktop,downloads,documents,home`）、`report`（默认 `true`，写报告到应用数据目录 `reports/scan-*/report.md` 与 `inventory.json`）。
+- 返回：`summary`（路径/原因摘要）、`reportPath`、`inventoryPath`、`totalFiles`、`clutterCount`、`clutterBytes`、`truncated`。扫描过程只读，不移动/修改/新建任何被扫描文件；确认后继续用 `organize_files`（先 `plan` 再 `apply`，可 `undo`）。
 
 ### `organize_files`
 - `action: plan`：只预览，不移动。
@@ -90,6 +128,7 @@ DSH_HOME=... dsh web
 - **SSH 安全模式**：文件工具参数按远端隔离区做词法校验并拒绝绝对路径、`~`、`..`；写入由远端 dsh sandbox（`workspace-write` → 隔离区）与 realpath fence 兜底；`sshOrganize` 远端函数自身也会 canonical 校验目标仍在隔离区内并跳过符号链接。读取护栏为词法层，隔离区内若人为放置指向外部的符号链接，读取可能跟随（与 dsh `workspace-write` 的读语义一致）；远端 bash 需要远端 Linux 具备 bwrap/Landlock 等沙箱执行器，否则 dsh 会 fail-closed 拒绝命令（macOS 远端仅文件工具可用隔离区限制）。升级 `danger-full-access` 仍需 dsh 审批确认，审批通过后可越出隔离区。切换回 `local`/`docker` 或 `action=stop` 会取消远端选择并恢复进入前的 sandbox 模式。
 - **SSH 完全模式**：护栏放行所有路径，模型可直接读写 SSH 主机任意文件并执行任意命令；请仅在受信任主机使用。`organize_files` 仍只在当前远端工作目录（`sshCwd`，默认远端 home）内整理。
 - **SSH 模式下本地 shell fail-closed**：若命令因路由异常回落到本机 `ctx.shell`，会直接拒绝而不是在本机执行。
+- **安装与目录隔离**：bundled 模式只写应用数据目录（`DEEPSAFE_APP_DIR` 可覆盖）；`DSH_HOME` 默认改为应用数据目录 `dsh-home/`（显式设置 `DSH_HOME` 时仍优先），撤销栈随之落在应用数据目录。plugin 模式沿用现有 dsh 的 `DSH_HOME`（默认 `~/.dsh`，这是 dsh 自身配置目录）。`scan_clutter` 只读且报告只写应用数据目录；不会解决/移动文件，真正移动必须由用户确认后调用 `organize_files`。
 - **测试环境**：本仓库单测不依赖真实 Docker/SSH（SSH 远程函数用本地 fs 模拟远端 env，验证远端护栏、远端整理与模式切换；Windows/macOS/Linux 差异通过向 `buildDockerRunArgs` / `containerWorkdirFor` / 路径函数显式传入 `platform` 做参数化验证）；VM 控制面原语（`lib/vm/observation.js`、`action-guard.js`、`events.js`）以纯函数单测验证，**未接 QEMU、未做 Windows 实机验证**；组合包另以真实 dsh `0.3.0-rc.3` web profile 在 Linux 上完成 `--dump-config` 与启动验证。**尚未实跑**：真实 Windows/macOS 宿主端到端、真实 Docker 容器（本机无 Docker daemon）、真实 SSH 主机连接（本机无 sshd）、QEMU/HVF Windows 虚拟机；这些属于环境限制，逻辑层单测已覆盖但不等价于实机 E2E。
 
 ## 开发与测试
@@ -99,8 +138,10 @@ npm test          # node --test（跨平台自动发现 tests/*.test.js，无需
 ```
 
 ```
-index.js          插件入口：guard + organize_files + deepsafe_sandbox
+index.js          插件入口：guard + organize_files + scan_clutter + deepsafe_sandbox
 bash.js           DeepSafeBashExecutor：local 收紧 / docker exec 执行
+lib/appdirs.js    跨平台应用数据目录与路径规划
+lib/scan.js       只读杂乱文件扫描器、Markdown/JSON 报告与摘要
 lib/paths.js      相对路径校验与 realpath 包含检查
 lib/guard.js      ctx.tools.guard 护栏与 workspaceRoot 解析
 lib/organize.js   分类、计划、执行、撤销栈
@@ -108,6 +149,9 @@ lib/docker.js     Docker 沙箱生命周期与 docker run/exec argv
 lib/ssh.js        SSH 模式：远端路径护栏 + prepare/organize 远程函数
 lib/vm/           Windows VM 控制面原语：observation / action-guard / events
 lib/state.js      跨插件共享运行态（含按会话 SSH 状态）
+bin/install.mjs   安装器（bundled 一键装 dsh+插件 / plugin 复用已有 dsh）
+bin/deepsafe.mjs  启动器（bundled 模式隔离 DSH_HOME 并调用 dsh runCli）
+install.sh / install.ps1 / install.cmd  跨平台入口脚本
 cordis.patch.yml  组合包 patch 层（含 SSH 执行主机三件套）
 tests/            单元测试（node:test）
 ```

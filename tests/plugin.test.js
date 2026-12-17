@@ -40,7 +40,7 @@ test('插件入口元数据与组合包 apply：注册两个工具和全局护�
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-plugin-')))
   const { ctx, registered, guards, disposers } = makeFakeCtx(root)
   apply(ctx, { mode: 'local', network: true, gpu: 'auto' })
-  assert.deepEqual(registered.map((d) => d.name).sort(), ['deepsafe_sandbox', 'organize_files'])
+  assert.deepEqual(registered.map((d) => d.name).sort(), ['deepsafe_sandbox', 'organize_files', 'scan_clutter'])
   assert.equal(guards.length, 1)
   assert.equal(deepSafeState.mode, 'local')
   assert.equal(deepSafeState.manager.network, true)
@@ -89,6 +89,37 @@ test('organize_files 工具：plan / apply / undo 全流程', async () => {
     if (prevHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = prevHome
   }
+})
+
+test('scan_clutter 工具：只读扫描、报告落 app-data、roots 校验', async () => {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-scan-tool-')))
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-scan-tool-home-'))
+  const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-scan-tool-app-'))
+  fs.mkdirSync(path.join(home, 'Downloads'), { recursive: true })
+  fs.writeFileSync(path.join(home, 'Downloads', 'setup.dmg'), 'dmg')
+  fs.writeFileSync(path.join(home, 'loose.txt'), 'loose')
+  const { ctx, registered } = makeFakeCtx(root)
+  apply(ctx, { scan: { homedir: home, appDir, now: new Date('2026-12-17T00:00:00Z') } })
+  const tool = registered.find((d) => d.name === 'scan_clutter')
+  const exec = { agent: { session: {} } }
+
+  const scanned = await tool.execute({ report: true }, exec)
+  assert.equal(scanned.action, 'scan')
+  assert.equal(scanned.clutterCount, 2)
+  assert.ok(scanned.reportPath.startsWith(path.join(appDir, 'reports')))
+  assert.ok(scanned.inventoryPath.startsWith(path.join(appDir, 'reports')))
+  assert.equal(fs.existsSync(scanned.reportPath), true)
+  assert.equal(fs.existsSync(scanned.inventoryPath), true)
+  assert.equal(fs.existsSync(path.join(home, 'Downloads', 'setup.dmg')), true)
+  assert.equal(fs.existsSync(path.join(home, 'loose.txt')), true)
+  assert.equal(fs.existsSync(path.join(home, '.deepsafe')), false)
+  assert.equal(tool.output.render({}, scanned)[0].text, scanned.summary)
+
+  const limited = await tool.execute({ roots: 'downloads', report: false }, exec)
+  assert.equal(limited.clutterCount, 1)
+  assert.equal(limited.reportPath, undefined)
+
+  await assert.rejects(() => tool.execute({ roots: 'etc' }, exec), /未知扫描根/)
 })
 
 test('deepsafe_sandbox 工具：use / network / status / start 失败路径', async () => {
