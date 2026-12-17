@@ -96,6 +96,16 @@ DSH_HOME=... dsh web
 | `sshCwd` | `~` | `ssh-full` 远端工作目录 |
 | `scan` | — | 受信任的扫描配置（可覆盖 `homedir`、`roots`、`appDir`、`staleDownloadDays`、`staleDays`、`largeFileBytes`、`maxFiles` 等；模型工具参数不能传任意路径） |
 
+### 端侧模式（可选，默认不下载）
+
+在 DeepSafe 本地控制台（`deepsafe console` / 桌面端）的“端侧模型（9B）”卡片按需下载并开启；默认不随包分发任何权重或二进制。所有文件固定在 `<appDir>/on-device/`：
+
+- `models/ondevice-9b.gguf`：9B q4_k_m 权重（分卷下载、逐卷 MD5、合并后 MD5 校验，约 5.7 GB；来源 MiraAgent，CC BY-NC-ND 4.0，保留 `licenses/NOTICE.txt` 署名，不可商用）
+- `runtime/`：llama.cpp `llama-server` 及共享库（仅保留运行所需文件，日志在 `logs/`，临时文件在 `tmp/` 且结束即清理）。控制台支持“一键安装运行时”与“一键清理运行时”（清理只删除 `runtime/` 并关闭端侧模式，保留模型权重与许可说明）。macOS Apple Silicon 使用官方 `macos-arm64` 包（含 dylib 链接解析）；macOS Intel 暂无官方包，需先 `brew install llama.cpp`（或通过 `DEEPSAFE_LLAMA_SERVER` 指定 `llama-server` 路径），模型仍下载到固定目录，系统 `llama-server` 不会被清理删除
+- `state.json` / `run.json` / `dsh-mode.patch.yml`：状态、本地服务 PID/端口与自动生成的 dsh overlay
+
+开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）：云端模型只做任务编排，具体工作交给端侧子智能体（preset `ondevice-worker`）。端侧子智能体遇到复杂、不确定或连续失败时，会自动调用 `consult_cloud` 咨询云端模型；**未单独配置时直接使用宿主会话当前选中的云端模型**，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL`（或 `deepsafe-harness/consult` 插件配置的 `provider`/`model`）单独指定咨询模型。关闭端侧模式会停止本地服务并移除 overlay，新模式对新会话生效。
+
 ## 工具
 
 ### `scan_clutter`（只读扫描，先看清再整理）

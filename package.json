@@ -17,11 +17,14 @@
     "./appdirs": "./lib/appdirs.js",
     "./docker": "./lib/docker.js",
     "./ssh": "./lib/ssh.js",
-    "./vm": "./lib/vm/index.js"
+    "./vm": "./lib/vm/index.js",
+    "./ondevice": "./lib/ondevice.js",
+    "./consult": "./consult.js"
   },
   "files": [
     "index.js",
     "bash.js",
+    "consult.js",
     "bin/",
     "lib/",
     "cordis.patch.yml",

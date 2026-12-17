@@ -17,6 +17,7 @@ import path from 'node:path'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { appPaths, resolveAppDir } from './lib/appdirs.js'
+import { ComponentManager } from './lib/components.js'
 import { DockerSandbox } from './lib/docker.js'
 import { createToolGuard, sshStateOf, workspaceRootOf } from './lib/guard.js'
 import {
@@ -106,7 +107,23 @@ export function apply(ctx, config = {}) {
     network: options.network !== false,
     gpu: options.gpu ?? 'auto',
   })
+  const componentOptions = options.components !== null && typeof options.components === 'object'
+    ? options.components
+    : {}
+  const components = componentOptions instanceof ComponentManager
+    ? componentOptions
+    : new ComponentManager({
+        appDir: typeof componentOptions.appDir === 'string' && componentOptions.appDir.length > 0
+          ? path.resolve(componentOptions.appDir)
+          : resolveAppDir(process.env),
+        execFile: typeof componentOptions.execFile === 'function' ? componentOptions.execFile : undefined,
+        fetchImpl: componentOptions.fetchImpl,
+        platform: componentOptions.platform,
+        arch: componentOptions.arch,
+        now: componentOptions.now,
+      })
   deepSafeState.manager = manager
+  deepSafeState.components = components
   deepSafeState.mode = options.mode === 'docker' ? 'docker' : 'local'
   deepSafeState.allowEscalation = options.allowEscalation === true
   deepSafeState.ssh = { mode: null, handle: null, host: null, root: null }
@@ -207,6 +224,14 @@ export function apply(ctx, config = {}) {
 
   // 全局最终护栏：文件类工具只接受项目内相对路径；SSH 模式按远端隔离区校验。
   ctx.tools.guard(createToolGuard(ctx))
+
+  async function assertLinuxEnabled() {
+    if (await components.isEnabled('linux')) return
+    throw new Error(
+      'Linux 子系统尚未安装或未开启（默认不存在）：请运行 deepsafe console 打开本地控制台，'
+      + '点击“下载镜像”并“安装并开启”后，再切换到 docker 模式。',
+    )
+  }
 
   async function runOrganize(args, exec, session) {
     const applySummary = (result, prefix) => {
@@ -374,7 +399,8 @@ export function apply(ctx, config = {}) {
       + 'SSH 完全模式（完全在 SSH 主机运行且拥有完全访问权限）。'
       + 'action=status 查看各模式与运行状态；action=start 启动当前项目的 Linux 沙箱并切换到 docker 模式；'
       + 'action=stop 停止当前项目沙箱并切回本机隔离；'
-      + 'action=use 切换执行模式（mode=local/docker/ssh-safe/ssh-full；docker 首次执行命令时自动启动容器；'
+      + 'action=use 切换执行模式（mode=local/docker/ssh-safe/ssh-full；docker 首次执行命令时自动启动容器，'
+      + '但 Linux 子系统默认不存在，需先运行 deepsafe console 下载镜像并安装开启；'
       + 'SSH 模式的所有文件与命令工具都会在 SSH 主机上执行，安全模式仅限远端隔离区，完全模式拥有远端完全访问）；'
       + 'action=network 开关 Linux 沙箱联网（默认完整联网；enabled=false 即 --network none，会重建容器）。',
     parameters: {
@@ -407,6 +433,7 @@ export function apply(ctx, config = {}) {
           if (args.mode === 'docker' && manager === null) {
             throw new Error('DeepSafe：Docker 管理器未初始化')
           }
+          if (args.mode === 'docker') await assertLinuxEnabled()
           deepSafeState.mode = args.mode
           return {
             action: 'use',
@@ -444,6 +471,7 @@ export function apply(ctx, config = {}) {
 
       if (args.action === 'start') {
         if (isSshMode(deepSafeState.mode)) await leaveSshMode(session)
+        await assertLinuxEnabled()
         const container = await manager.ensure(root, { readOnly: policy.mode === 'read-only' })
         deepSafeState.mode = 'docker'
         return {
@@ -493,6 +521,15 @@ export function apply(ctx, config = {}) {
         `运行中的沙箱：${status.containers.length === 0 ? '无' : status.containers.map((c) => `${c.name}(${c.cid.slice(0, 12)})`).join('，')}`,
         `当前项目目录：${root}`,
       )
+      const componentState = await components.readState()
+      const labelOf = (entry) => (entry.enabled ? '已开启' : (entry.installed ? '已安装未开启' : '未安装'))
+      const linuxEntry = componentState.components.linux
+      const windowsEntry = componentState.components.windowsVm
+      lines.push(
+        `Linux 子系统（Docker）：${labelOf(linuxEntry)}；镜像 ${linuxEntry.image}${linuxEntry.imageReady ? ' 已下载' : ' 未下载'}`,
+        `Windows 虚拟机（QEMU）：${labelOf(windowsEntry)}；镜像 ${windowsEntry.imagePath ?? '未提供'}`,
+        '可选组件控制台：运行 deepsafe console 下载镜像 / 安装开启（默认均不存在）',
+      )
       return { action: 'status', mode: activeSsh?.mode ?? deepSafeState.mode, summary: lines.join('\n') }
     },
   }))
@@ -500,6 +537,7 @@ export function apply(ctx, config = {}) {
   // 组合包卸载/重载时停掉本插件管理的容器，并清空共享状态。
   ctx.effect(() => () => {
     if (deepSafeState.manager === manager) deepSafeState.manager = null
+    if (deepSafeState.components === components) deepSafeState.components = null
     deepSafeState.ssh = { mode: null, handle: null, host: null, root: null }
     deepSafeState.sshSessions = new WeakMap()
     return manager.stopAll()

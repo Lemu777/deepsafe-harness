@@ -108,9 +108,15 @@ export function launcherContents(paths, options = {}) {
     }
     const unixParts = [invocation.command, ...invocation.prefixArgs].map(quoteShell).join(' ')
     const winParts = [invocation.command, ...invocation.prefixArgs].map(quoteCmd).join(' ')
+    const pluginAppDir = paths.appDir ?? path.dirname(paths.appCopyDir)
+    const wrapperUnix = quoteShell(wrapper)
     return {
-      unix: `#!/bin/sh\nexec ${unixParts} "$@"\n`,
-      win: `@echo off\r\n${winParts} %*\r\n`,
+      unix: `#!/bin/sh\nexport DEEPSAFE_APP_DIR=${quoteShell(pluginAppDir)}\n`
+        + `if [ "$1" = "console" ] || [ "$1" = "ui" ]; then exec node ${wrapperUnix} "$@"; fi\n`
+        + `exec ${unixParts} "$@"\n`,
+      win: `@echo off\r\nset "DEEPSAFE_APP_DIR=${pluginAppDir}"\r\n`
+        + 'if "%1"=="console" goto deepsafe_console\r\nif "%1"=="ui" goto deepsafe_console\r\n'
+        + `${winParts} %*\r\nexit /b %errorlevel%\r\n:deepsafe_console\r\nnode "${wrapper}" %*\r\n`,
     }
   }
   return {

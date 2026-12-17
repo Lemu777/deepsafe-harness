@@ -122,10 +122,21 @@ test('scan_clutter 工具：只读扫描、报告落 app-data、roots 校验', a
   await assert.rejects(() => tool.execute({ roots: 'etc' }, exec), /未知扫描根/)
 })
 
-test('deepsafe_sandbox 工具：use / network / status / start 失败路径', async () => {
+test('deepsafe_sandbox 工具：组件默认未安装时拒绝 docker，安装开启后 use / network / status / start 失败路径', async () => {
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-sb-')))
+  const appDir = fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-sb-app-'))
+  const componentCalls = []
+  const componentExec = async (command, args) => {
+    componentCalls.push([command, ...args])
+    if (command === 'docker') {
+      if (args[0] === 'info') return { stdout: '{}', stderr: '' }
+      if (args[0] === 'pull') return { stdout: 'pulled', stderr: '' }
+      throw Object.assign(new Error('no such image'), { code: 1 })
+    }
+    throw Object.assign(new Error(`spawn ${command} ENOENT`), { code: 'ENOENT' })
+  }
   const { ctx, registered } = makeFakeCtx(root)
-  apply(ctx, { mode: 'local', network: true })
+  apply(ctx, { mode: 'local', network: true, components: { appDir, execFile: componentExec } })
   const tool = registered.find((d) => d.name === 'deepsafe_sandbox')
   const exec = { agent: { session: {} } }
 
@@ -140,6 +151,25 @@ test('deepsafe_sandbox 工具：use / network / status / start 失败路径', as
   assert.match(status.summary, /本机隔离/)
   assert.match(status.summary, /未安装/)
   assert.match(status.summary, /联网：开启（完整联网）/)
+  assert.match(status.summary, /Linux 子系统（Docker）：未安装/)
+  assert.match(status.summary, /Windows 虚拟机（QEMU）：未安装/)
+
+  // 组件默认不存在：未在控制台下载镜像并安装开启前，拒绝切到 docker
+  await assert.rejects(
+    () => tool.execute({ action: 'use', mode: 'docker' }, exec),
+    /Linux 子系统尚未安装或未开启/,
+  )
+  await assert.rejects(
+    () => tool.execute({ action: 'start' }, exec),
+    /Linux 子系统尚未安装或未开启/,
+  )
+  assert.equal(deepSafeState.mode, 'local')
+
+  // 在组件管理器完成「下载镜像 + 安装并开启」（不联网、不真 docker）
+  const components = deepSafeState.components
+  await components.downloadImage('linux')
+  await components.install('linux')
+  assert.ok(componentCalls.some((call) => call[0] === 'docker' && call[1] === 'pull' && call[2] === 'python:3.12-slim'))
 
   const use = await tool.execute({ action: 'use', mode: 'docker' }, exec)
   assert.equal(deepSafeState.mode, 'docker')

@@ -202,8 +202,16 @@ test('resolveDshInvocation / plugin 模式 launcher：可执行路径、lib/bin.
   assert.deepEqual(resolveDshInvocation({ platform: 'linux' }), { command: 'dsh', prefixArgs: [], kind: 'command' })
   assert.deepEqual(resolveDshInvocation({ platform: 'win32' }), { command: 'dsh.cmd', prefixArgs: [], kind: 'command' })
   const plugin = launcherContents({ appCopyDir: '/tmp/app' }, { mode: 'plugin', dshBin: '/usr/bin/dsh' })
-  assert.equal(plugin.unix, '#!/bin/sh\nexec "/usr/bin/dsh" "$@"\n')
+  assert.equal(
+    plugin.unix,
+    '#!/bin/sh\n'
+    + 'export DEEPSAFE_APP_DIR="/tmp"\n'
+    + 'if [ "$1" = "console" ] || [ "$1" = "ui" ]; then exec node "/tmp/app/bin/deepsafe.mjs" "$@"; fi\n'
+    + 'exec "/usr/bin/dsh" "$@"\n',
+  )
+  assert.match(plugin.unix, /console/)
   assert.match(plugin.win, /^@echo off\r\n/)
+  assert.match(plugin.win, /deepsafe_console/)
   const entryPlugin = launcherContents({ appCopyDir: '/tmp/app' }, { mode: 'plugin', dshBin: '/opt/dsh/lib/bin.js' })
   assert.match(entryPlugin.unix, /^#!\/bin\/sh\nexport DEEPSAFE_DSH_BIN="\/opt\/dsh\/lib\/bin\.js"\nexec node "\/tmp\/app\/bin\/deepsafe\.mjs" "\$@"\n$/)
 })

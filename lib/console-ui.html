@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="deepsafe-token" content="__DEEPSAFE_TOKEN__">
+<title>DeepSafe 控制台</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8;
+    --card: #ffffff;
+    --text: #1c2024;
+    --muted: #667085;
+    --border: #dfe3e8;
+    --accent: #2563eb;
+    --accent-text: #ffffff;
+    --ok-bg: #e7f6ec;
+    --ok-text: #166534;
+    --warn-bg: #fff4e5;
+    --warn-text: #9a5b00;
+    --idle-bg: #eceff3;
+    --idle-text: #4b5563;
+    --err-bg: #fdecec;
+    --err-text: #b42318;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418;
+      --card: #1a1f26;
+      --text: #e6e9ee;
+      --muted: #9aa4b2;
+      --border: #2b333d;
+      --accent: #3b82f6;
+      --ok-bg: #143322;
+      --ok-text: #86efac;
+      --warn-bg: #3a2a10;
+      --warn-text: #fcd34d;
+      --idle-bg: #252c35;
+      --idle-text: #b6c0cc;
+      --err-bg: #3a1a1a;
+      --err-text: #fca5a5;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 28px 16px 48px;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; }
+  header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { margin: 0; color: var(--muted); }
+  .ghost {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .card-head h2 { margin: 0; font-size: 17px; }
+  .desc { margin: 0; color: var(--muted); }
+  .badge { border-radius: 999px; padding: 2px 10px; font-size: 12px; white-space: nowrap; }
+  .badge.enabled { background: var(--ok-bg); color: var(--ok-text); }
+  .badge.installed { background: var(--warn-bg); color: var(--warn-text); }
+  .badge.idle { background: var(--idle-bg); color: var(--idle-text); }
+  dl { margin: 0; display: grid; gap: 6px; }
+  dl div { display: grid; grid-template-columns: 76px 1fr; gap: 8px; }
+  dt { color: var(--muted); }
+  dd { margin: 0; word-break: break-all; }
+  .ok { color: var(--ok-text); }
+  .bad { color: var(--err-text); }
+  .field { display: grid; gap: 4px; }
+  .field label { color: var(--muted); font-size: 12px; }
+  input {
+    width: 100%;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+  }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  button {
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 8px 12px;
+    font: inherit;
+    cursor: pointer;
+    background: var(--accent);
+    color: var(--accent-text);
+  }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+  .note { margin: 0; font-size: 12px; color: var(--muted); }
+  #message {
+    margin: 16px 0 0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    white-space: pre-wrap;
+    display: none;
+  }
+  #message.ok { display: block; background: var(--ok-bg); color: var(--ok-text); }
+  #message.err { display: block; background: var(--err-bg); color: var(--err-text); }
+  #message.info { display: block; background: var(--idle-bg); color: var(--text); }
+  footer { margin-top: 18px; color: var(--muted); font-size: 12px; }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>DeepSafe 控制台</h1>
+      <p class="sub">可选组件默认不安装、不开启；请按需下载镜像并安装开启。</p>
+    </div>
+    <button class="ghost" id="refresh" type="button">刷新</button>
+  </header>
+  <div id="message" role="alert" aria-live="polite"></div>
+  <div class="grid" id="components"></div>
+  <footer>仅监听 127.0.0.1，每次启动生成随机访问令牌。应用数据目录：<code id="app-dir">—</code></footer>
+</main>
+<script>
+(function () {
+  const TOKEN = document.querySelector('meta[name="deepsafe-token"]').content
+  const state = { components: [], ondevice: null, appDir: '', busy: false, message: null, inputs: {} }
+
+  function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[ch])
+  }
+
+  async function api(path, init) {
+    const options = Object.assign({ method: 'GET' }, init || {})
+    options.headers = Object.assign({
+      'Content-Type': 'application/json',
+      'X-DeepSafe-Token': TOKEN,
+    }, options.headers || {})
+    const res = await fetch(path, options)
+    let data
+    try { data = await res.json() } catch (e) { data = { ok: false, error: '响应解析失败' } }
+    if (!res.ok || !data.ok) throw new Error(data.error || ('请求失败：HTTP ' + res.status))
+    return data
+  }
+
+  function showMessage(text, kind) {
+    state.message = text ? { text, kind: kind || 'info' } : null
+    renderMessage()
+  }
+
+  function renderMessage() {
+    const el = document.getElementById('message')
+    if (!state.message) {
+      el.className = ''
+      el.textContent = ''
+      return
+    }
+    el.className = state.message.kind
+    el.textContent = state.message.text
+  }
+
+  function badgeOf(c) {
+    if (c.enabled) return '<span class="badge enabled">已开启</span>'
+    if (c.installed) return '<span class="badge installed">已安装 · 未开启</span>'
+    return '<span class="badge idle">未安装</span>'
+  }
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return '0 字节'
+    if (bytes < 1024) return bytes + ' 字节'
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KiB'
+    if (bytes < 1024 * 1024 * 1024) return (bytes / 1024 / 1024).toFixed(1) + ' MiB'
+    return (bytes / 1024 / 1024 / 1024).toFixed(2) + ' GiB'
+  }
+
+  function imageHtml(c) {
+    if (c.id === 'linux') {
+      return escapeHtml(c.image) + '（' + (c.imageReady ? '镜像已下载' : '镜像未下载') + '）'
+    }
+    if (!c.image) return '未提供镜像'
+    const info = c.image
+    return escapeHtml(info.name || info.path)
+      + ' · ' + formatBytes(info.bytes)
+      + ' · ' + (info.exists ? '文件存在' : '文件缺失')
+      + '<br><span class="note">来源：' + escapeHtml(info.source || '—')
+      + (info.managed ? '（应用数据目录下载副本）' : '（本地登记，不复制）') + '</span>'
+  }
+
+  function buttonsHtml(c) {
+    const busy = state.busy
+    const parts = []
+    if (c.id === 'linux') {
+      parts.push('<button type="button" data-action="image" data-id="linux"'
+        + (busy || !c.canDownloadImage ? ' disabled' : '') + '>下载镜像</button>')
+    } else {
+      parts.push('<button type="button" data-action="image-url" data-id="windowsVm"'
+        + (busy || !c.canDownloadImage ? ' disabled' : '') + '>下载镜像（URL）</button>')
+      parts.push('<button type="button" data-action="image-file" data-id="windowsVm"'
+        + (busy ? ' disabled' : '') + '>登记本地镜像</button>')
+    }
+    parts.push('<button type="button" data-action="install" data-id="' + c.id + '"'
+      + (busy || !c.canInstall || c.installed ? ' disabled' : '') + '>安装并开启</button>')
+    parts.push('<button type="button" data-action="enable" data-id="' + c.id + '"'
+      + (busy || !c.installed || c.enabled ? ' disabled' : '') + '>开启</button>')
+    parts.push('<button type="button" data-action="disable" data-id="' + c.id + '"'
+      + (busy || !c.enabled ? ' disabled' : '') + '>关闭</button>')
+    const removable = c.installed || c.enabled || (c.id === 'linux' ? c.imageReady : Boolean(c.image))
+    parts.push('<button type="button" data-action="remove" data-id="' + c.id + '"'
+      + (busy || !removable ? ' disabled' : '') + '>移除</button>')
+    return parts.join('')
+  }
+
+  function cardHtml(c) {
+    const p = c.prerequisite
+    const inputs = state.inputs
+    const windowsInputs = c.id === 'windowsVm'
+      ? '<div class="field"><label for="win-url">镜像 URL（http/https）</label>'
+        + '<input id="win-url" type="url" placeholder="https://example.com/windows-arm64.qcow2" value="'
+        + escapeHtml(inputs.windowsUrl || '') + '"></div>'
+        + '<div class="field"><label for="win-file">或本地镜像文件路径（不复制原文件）</label>'
+        + '<input id="win-file" type="text" placeholder="/path/to/windows-arm64.qcow2" value="'
+        + escapeHtml(inputs.windowsFile || '') + '"></div>'
+      : ''
+    return '<section class="card" data-component="' + escapeHtml(c.id) + '">'
+      + '<div class="card-head"><h2>' + escapeHtml(c.title) + '</h2>' + badgeOf(c) + '</div>'
+      + '<p class="desc">' + escapeHtml(c.description) + '</p>'
+      + '<dl>'
+      + '<div><dt>前置依赖</dt><dd class="' + (p.available ? 'ok' : 'bad') + '">'
+        + (p.available ? '可用：' : '不可用：') + escapeHtml(p.detail) + '</dd></div>'
+      + '<div><dt>镜像</dt><dd>' + imageHtml(c) + '</dd></div>'
+      + '<div><dt>更新时间</dt><dd>' + escapeHtml(c.updatedAt || '—') + '</dd></div>'
+      + '</dl>'
+      + windowsInputs
+      + '<div class="actions">' + buttonsHtml(c) + '</div>'
+      + '<p class="note">' + escapeHtml(c.note) + '</p>'
+      + '</section>'
+  }
+
+  function ondeviceBadge(od) {
+    if (od.mode) return '<span class="badge enabled">端侧模式已开启</span>'
+    if (od.ready) return '<span class="badge installed">已下载 · 未开启</span>'
+    if (od.modelInstalled) return '<span class="badge installed">模型已下载 · 缺少运行时</span>'
+    return '<span class="badge idle">未下载</span>'
+  }
+
+  function ondeviceButtons(od) {
+    const busy = state.busy || od.busy
+    const parts = []
+    parts.push('<button type="button" data-ondevice="1" data-action="download"'
+      + (busy || od.ready ? ' disabled' : '') + '>下载端侧模型（约 5.7 GB）</button>')
+    parts.push('<button type="button" data-ondevice="1" data-action="runtime-install"'
+      + (busy || !od.runtimeSupported || od.runtimeInstalled ? ' disabled' : '') + '>一键安装运行时</button>')
+    parts.push('<button type="button" data-ondevice="1" data-action="runtime-remove"'
+      + (busy || !od.runtimeManaged ? ' disabled' : '') + '>一键清理运行时</button>')
+    parts.push('<button type="button" data-ondevice="1" data-action="enable"'
+      + (busy || !od.ready || od.mode ? ' disabled' : '') + '>开启端侧模式</button>')
+    parts.push('<button type="button" data-ondevice="1" data-action="disable"'
+      + (busy || !od.mode ? ' disabled' : '') + '>关闭端侧模式</button>')
+    parts.push('<button type="button" data-ondevice="1" data-action="remove"'
+      + (busy || (!od.modelInstalled && !od.runtimeInstalled && !od.mode) ? ' disabled' : '') + '>移除</button>')
+    return parts.join('')
+  }
+
+  function ondeviceCardHtml(od) {
+    if (!od) return ''
+    const model = od.modelInstalled
+      ? '已下载（' + formatBytes(od.modelBytes) + '）'
+      : '未下载（约 5.7 GB）'
+    const runtime = od.runtimeInstalled
+      ? (od.runtimeVersion === 'system'
+        ? '已安装 · 系统 llama-server'
+        : '已安装 · llama.cpp ' + escapeHtml(od.runtimeVersion))
+      : (od.runtimeSupported ? '未安装' : '当前平台暂不支持')
+    const server = od.running
+      ? '运行中 · 127.0.0.1:' + escapeHtml(String(od.port))
+      : (od.mode ? '未运行' : '未启动')
+    return '<section class="card" data-component="ondevice">'
+      + '<div class="card-head"><h2>' + escapeHtml(od.title) + '</h2>' + ondeviceBadge(od) + '</div>'
+      + '<p class="desc">' + escapeHtml(od.description) + '</p>'
+      + '<dl>'
+      + '<div><dt>模型权重</dt><dd>' + model + '</dd></div>'
+      + '<div><dt>运行时</dt><dd>' + runtime + '</dd></div>'
+      + '<div><dt>本地服务</dt><dd>' + server + '</dd></div>'
+      + '<div><dt>固定目录</dt><dd>' + escapeHtml(od.modelPath) + '</dd></div>'
+      + '<div><dt>许可与来源</dt><dd>' + escapeHtml(od.license) + ' · ' + escapeHtml(od.source) + '</dd></div>'
+      + '<div><dt>更新时间</dt><dd>' + escapeHtml(od.updatedAt || '—') + '</dd></div>'
+      + '</dl>'
+      + '<div class="actions">' + ondeviceButtons(od) + '</div>'
+      + '<p class="note">' + escapeHtml(od.note) + '</p>'
+      + '</section>'
+  }
+
+  function render() {
+    document.getElementById('app-dir').textContent = state.appDir || '—'
+    const root = document.getElementById('components')
+    if (state.components.length === 0 && !state.ondevice) {
+      root.innerHTML = '<p class="sub">正在读取状态…</p>'
+    } else {
+      root.innerHTML = state.components.map(cardHtml).join('') + ondeviceCardHtml(state.ondevice)
+    }
+    const winUrl = document.getElementById('win-url')
+    const winFile = document.getElementById('win-file')
+    if (winUrl) winUrl.addEventListener('input', (e) => { state.inputs.windowsUrl = e.target.value })
+    if (winFile) winFile.addEventListener('input', (e) => { state.inputs.windowsFile = e.target.value })
+    for (const btn of root.querySelectorAll('button[data-action]')) {
+      btn.addEventListener('click', onActionClick)
+    }
+    renderMessage()
+  }
+
+  async function loadStatus() {
+    try {
+      const data = await api('/api/status')
+      state.components = data.components || []
+      state.ondevice = data.ondevice || state.ondevice
+      state.appDir = data.appDir || ''
+      render()
+    } catch (err) {
+      showMessage(err.message, 'err')
+    }
+  }
+
+  async function onActionClick(event) {
+    const btn = event.currentTarget
+    const id = btn.dataset.id
+    const action = btn.dataset.action
+    if (state.busy) return
+    let apiAction = action
+    const body = {}
+    let label = btn.textContent
+    const isOnDevice = btn.dataset.ondevice === '1'
+    if (isOnDevice) {
+      apiAction = action
+    } else if (action === 'image') {
+      apiAction = 'image'
+    } else if (action === 'image-url') {
+      apiAction = 'image'
+      body.url = (document.getElementById('win-url').value || '').trim()
+      if (!body.url) { showMessage('请先填写镜像 URL', 'err'); return }
+      label = '下载镜像'
+    } else if (action === 'image-file') {
+      apiAction = 'image'
+      body.filePath = (document.getElementById('win-file').value || '').trim()
+      if (!body.filePath) { showMessage('请先填写本地镜像文件路径', 'err'); return }
+      label = '登记本地镜像'
+    }
+    state.busy = true
+    render()
+    showMessage('正在执行：' + label + '…', 'info')
+    try {
+      const path = isOnDevice
+        ? '/api/ondevice/' + encodeURIComponent(apiAction)
+        : '/api/components/' + encodeURIComponent(id) + '/' + apiAction
+      const data = await api(path, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      })
+      state.components = data.components || state.components
+      state.ondevice = data.ondevice || state.ondevice
+      state.appDir = data.appDir || state.appDir
+      state.busy = false
+      state.message = { text: data.message || (label + '完成'), kind: 'ok' }
+      render()
+    } catch (err) {
+      state.busy = false
+      state.message = { text: err.message, kind: 'err' }
+      render()
+    }
+  }
+
+  document.getElementById('refresh').addEventListener('click', () => {
+    if (state.busy) return
+    showMessage('', 'info')
+    loadStatus()
+  })
+
+  loadStatus()
+})()
+</script>
+</body>
+</html>
