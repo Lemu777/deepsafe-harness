@@ -256,6 +256,9 @@ test('端云协作 overlay：本地 provider、编排 preset、端云协作 work
   assert.match(yaml, /host-tool-fs\b/)
   assert.match(yaml, /安全边界/)
   assert.match(yaml, /sandbox_permissions/)
+  // 必填 config：tool-fs-search 与 tool-todo 在两条 preset 里都必须带上。
+  assert.equal((yaml.match(/sampleOverCapGlobResults: false/g) || []).length, 2)
+  assert.equal((yaml.match(/allowParallelInProgress: true/g) || []).length, 2)
   const configured = buildOnDeviceOverlay(18756, { consultProvider: 'cloud-a', consultModel: 'big' })
   assert.match(configured, /provider: "cloud-a"/)
   assert.match(configured, /model: "big"/)
