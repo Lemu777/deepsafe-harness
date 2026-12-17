@@ -6,7 +6,7 @@
 - **明确找到所有杂乱文件（只读扫描）**：新工具 `scan_clutter` 默认只读扫描 Desktop / Downloads / Documents（递归）与 home 顶层文件，按规则解释每个文件为何杂乱（根层散落、安装包、临时残留、陈旧下载、长期未动、超大文件、重复内容），报告与清单写入应用数据目录 `reports/`，**绝不在被扫描目录创建或修改任何东西**；确认整理再用 `organize_files` 移动并可撤销。
 - **严格文件边界**：所有文件类工具只允许传入**项目内相对路径**；绝对路径、`~`、`..`、NUL、盘符、符号链接逃逸一律拒绝（`DEEPSAFE_PATH_DENIED`）。护栏挂在 `ctx.tools.guard`——最终否决层，任何审批都无法绕过。
 - **项目制管理**：边界 = 当前会话的项目工作区（`ctx.sandboxPolicy.resolve({session}).workspaceRoot`）。复用 dsh 的工作目录/会话机制与官方桌面端的项目管理，切换项目即切换边界。
-- **自动分门别类**：新工具 `organize_files`（`plan` / `apply` / `undo`），按 12 类目（图片/文档/表格/演示文稿/音频/视频/压缩包/代码/安装包/字体/数据/其他）整理项目目录第一层文件；目标已存在时支持 `conflict: rename|skip|fail`（默认自动改名 `name (1).ext`，`skip` 跳过冲突，`fail` 预检后整批拒绝、不移动任何文件）；撤销栈落盘在 `$DSH_HOME/deepsafe/organize-undo.json`；不碰隐藏文件与子目录。
+- **自动分门别类**：新工具 `organize_files`（`plan` / `apply` / `undo`），按 12 个英文类目目录（`Images` / `Documents` / `Spreadsheets` / `Presentations` / `Audio` / `Video` / `Archives` / `Code` / `Installers` / `Fonts` / `Data` / `Other`）整理项目目录第一层文件；目标已存在时支持 `conflict: rename|skip|fail`（默认自动改名 `name (1).ext`，`skip` 跳过冲突，`fail` 预检后整批拒绝、不移动任何文件）；撤销栈落盘在 `$DSH_HOME/deepsafe/organize-undo.json`；不碰隐藏文件与子目录。
 - **四种执行模式**：
   - `local`：沿用 dsh 本机隔离（macOS Seatbelt / Linux bwrap·Landlock / Windows ACL），并把 `danger-full-access` 强制降回 `workspace-write`（可用 `allowEscalation: true` 放开）。
   - `docker`：Linux Docker 沙箱（macOS/Windows 使用 Docker Desktop 的 Linux containers 模式），只把**当前项目目录**挂载进容器，容器内看不到宿主项目外的文件；命令经 `docker exec -i -w <workdir> <cid> bash -c <command>` 执行。macOS/Linux 下按宿主同路径挂载；Windows 下因盘符冒号与 Docker 语法冲突，改用 `--mount type=bind,source=<宿主项目路径>,target=/workspace[,readonly]`，容器内工作目录映射为 `/workspace/...`。
@@ -106,7 +106,7 @@ DSH_HOME=... dsh web
 
 ### `organize_files`
 - `action: plan`：只预览，不移动。
-- `action: apply`：按类目移动（目标目录如 `图片/`、`文档/`、`代码/`、`其他/`）。
+- `action: apply`：按类目移动（目标目录如 `Images/`、`Documents/`、`Code/`、`Other/`）。
 - `action: undo`：撤销当前项目最近一次 `apply`。
 - `dir`：项目内相对目录（可选，默认项目根）。
 - `conflict`：目标已存在时的策略：`rename`（默认，改名 `name (1).ext`）、`skip`（跳过冲突并保留原文件）、`fail`（预检发现冲突即报错，不移动任何文件）；本地与 SSH 模式一致。

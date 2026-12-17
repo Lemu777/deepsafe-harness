@@ -27,14 +27,14 @@ function setupProject() {
 }
 
 test('classifyName 分类与兜底', () => {
-  assert.equal(classifyName('x.JPG'), '图片')
-  assert.equal(classifyName('x.pdf'), '文档')
-  assert.equal(classifyName('x.ts'), '代码')
-  assert.equal(classifyName('x.py'), '代码')
-  assert.equal(classifyName('x.mp4'), '视频')
-  assert.equal(classifyName('x.tar.gz'), '压缩包')
-  assert.equal(classifyName('noext'), '其他')
-  assert.equal(classifyName('weird.zzz'), '其他')
+  assert.equal(classifyName('x.JPG'), 'Images')
+  assert.equal(classifyName('x.pdf'), 'Documents')
+  assert.equal(classifyName('x.ts'), 'Code')
+  assert.equal(classifyName('x.py'), 'Code')
+  assert.equal(classifyName('x.mp4'), 'Video')
+  assert.equal(classifyName('x.tar.gz'), 'Archives')
+  assert.equal(classifyName('noext'), 'Other')
+  assert.equal(classifyName('weird.zzz'), 'Other')
 })
 
 test('dshHome / undoStorePath 遵循 DSH_HOME', () => {
@@ -48,13 +48,13 @@ test('plan 只预览不移动，跳过隐藏文件与目录', async () => {
   assert.equal(plan.items.length, 4)
   assert.equal(plan.skipped, 0)
   const byFrom = new Map(plan.items.map((i) => [i.from, i]))
-  assert.equal(byFrom.get('a.png').to, '图片/a.png')
-  assert.equal(byFrom.get('d.PNG').to, '图片/d.PNG')
-  assert.equal(byFrom.get('b.pdf').to, '文档/b.pdf')
-  assert.equal(byFrom.get('c.xyz').to, '其他/c.xyz')
+  assert.equal(byFrom.get('a.png').to, 'Images/a.png')
+  assert.equal(byFrom.get('d.PNG').to, 'Images/d.PNG')
+  assert.equal(byFrom.get('b.pdf').to, 'Documents/b.pdf')
+  assert.equal(byFrom.get('c.xyz').to, 'Other/c.xyz')
   // 文件均未被移动
   assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片')), false)
+  assert.equal(fs.existsSync(path.join(root, 'Images')), false)
   assert.match(formatPlan(plan), /共 4 个文件待整理/)
 })
 
@@ -62,10 +62,10 @@ test('apply 移动并记录撤销栈；undo 还原', async () => {
   const { root, home } = setupProject()
   const applied = await applyOrganize(root, '', { home })
   assert.equal(applied.moved, 4)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a.png')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'd.PNG')), true)
-  assert.equal(fs.existsSync(path.join(root, '文档', 'b.pdf')), true)
-  assert.equal(fs.existsSync(path.join(root, '其他', 'c.xyz')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a.png')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'd.PNG')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Documents', 'b.pdf')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Other', 'c.xyz')), true)
   assert.equal(fs.existsSync(path.join(root, '.hidden')), true)
   assert.equal(fs.existsSync(path.join(root, 'sub', 'inner.txt')), true)
   assert.equal(fs.existsSync(undoStorePath(home)), true)
@@ -88,7 +88,7 @@ test('apply 处理重名冲突：name (1).ext', async () => {
   fs.writeFileSync(path.join(root, 'a.png'), 'new-a')
   const second = await applyOrganize(root, '', { home })
   assert.equal(second.moved, 1)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a (1).png')), true)
   const undone = await undoOrganize(root, { home })
   assert.equal(undone.restored, 1)
   assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
@@ -97,7 +97,7 @@ test('apply 处理重名冲突：name (1).ext', async () => {
 test('undo 跳过已被删除的文件并继续还原其它文件', async () => {
   const { root, home } = setupProject()
   await applyOrganize(root, '', { home })
-  fs.rmSync(path.join(root, '文档', 'b.pdf'))
+  fs.rmSync(path.join(root, 'Documents', 'b.pdf'))
   const undone = await undoOrganize(root, { home })
   assert.equal(undone.restored, 3)
   assert.equal(undone.skipped, 1)
@@ -106,10 +106,10 @@ test('undo 跳过已被删除的文件并继续还原其它文件', async () => 
 test('dir 子目录：只整理该目录第一层，路径相对项目根', async () => {
   const { root, home } = setupProject()
   const plan = await planOrganize(root, 'sub')
-  assert.deepEqual(plan.items, [{ from: 'sub/inner.txt', to: 'sub/文档/inner.txt', category: '文档' }])
+  assert.deepEqual(plan.items, [{ from: 'sub/inner.txt', to: 'sub/Documents/inner.txt', category: 'Documents' }])
   const applied = await applyOrganize(root, 'sub', { home })
   assert.equal(applied.moved, 1)
-  assert.equal(fs.existsSync(path.join(root, 'sub', '文档', 'inner.txt')), true)
+  assert.equal(fs.existsSync(path.join(root, 'sub', 'Documents', 'inner.txt')), true)
   // 根目录文件不受影响
   assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
 })
@@ -122,37 +122,37 @@ test('越界 dir 被拒绝', async () => {
 
 test('conflict=skip 保留已存在目标并跳过冲突文件，可撤销已移动项', async () => {
   const { root, home } = setupProject()
-  fs.mkdirSync(path.join(root, '图片'))
-  fs.writeFileSync(path.join(root, '图片', 'a.png'), 'existing')
+  fs.mkdirSync(path.join(root, 'Images'))
+  fs.writeFileSync(path.join(root, 'Images', 'a.png'), 'existing')
   const applied = await applyOrganize(root, '', { home, conflict: 'skip' })
   assert.equal(applied.moved, 3)
   assert.equal(applied.skipped, 1)
   assert.deepEqual(applied.skippedItems.map((i) => i.from), ['a.png'])
-  assert.equal(fs.readFileSync(path.join(root, '图片', 'a.png'), 'utf8'), 'existing')
+  assert.equal(fs.readFileSync(path.join(root, 'Images', 'a.png'), 'utf8'), 'existing')
   assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'd.PNG')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), false)
-  assert.equal(fs.existsSync(path.join(root, '文档', 'b.pdf')), true)
-  assert.equal(fs.existsSync(path.join(root, '其他', 'c.xyz')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'd.PNG')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a (1).png')), false)
+  assert.equal(fs.existsSync(path.join(root, 'Documents', 'b.pdf')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Other', 'c.xyz')), true)
   const undone = await undoOrganize(root, { home })
   assert.equal(undone.restored, 3)
   assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a.png')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a.png')), true)
 })
 
 test('conflict=fail 预检发现冲突即报错且不移动任何文件、不写撤销栈', async () => {
   const { root, home } = setupProject()
-  fs.mkdirSync(path.join(root, '文档'))
-  fs.writeFileSync(path.join(root, '文档', 'b.pdf'), 'existing')
+  fs.mkdirSync(path.join(root, 'Documents'))
+  fs.writeFileSync(path.join(root, 'Documents', 'b.pdf'), 'existing')
   await assert.rejects(
     () => applyOrganize(root, '', { home, conflict: 'fail' }),
-    /整理冲突：目标已存在 1 个文件（文档\/b\.pdf）；未移动任何文件/,
+    /整理冲突：目标已存在 1 个文件（Documents\/b\.pdf）；未移动任何文件/,
   )
   for (const name of ['a.png', 'b.pdf', 'c.xyz', 'd.PNG']) {
     assert.equal(fs.existsSync(path.join(root, name)), true, `${name} 不应被移动`)
   }
-  assert.equal(fs.readFileSync(path.join(root, '文档', 'b.pdf'), 'utf8'), 'existing')
-  assert.equal(fs.existsSync(path.join(root, '图片')), false)
+  assert.equal(fs.readFileSync(path.join(root, 'Documents', 'b.pdf'), 'utf8'), 'existing')
+  assert.equal(fs.existsSync(path.join(root, 'Images')), false)
   assert.equal(fs.existsSync(undoStorePath(home)), false)
 })
 

@@ -270,7 +270,7 @@ export function apply(ctx, config = {}) {
     host: 'independent',
     description:
       '在当前项目内按文件类型自动分门别类整理文件。action=plan 只预览不移动；'
-      + 'action=apply 执行移动（目标分类子目录如 图片/文档/表格/代码/其他，重名策略由 conflict 决定）；'
+      + 'action=apply 执行移动（目标分类子目录为 Images/Documents/Spreadsheets/Code 等英文名，重名策略由 conflict 决定）；'
       + 'action=undo 撤销本项目最近一次 apply。dir 为项目内相对目录，省略表示项目根目录。'
       + 'conflict：rename=自动改名 name (1).ext（默认），skip=跳过已存在的目标文件，fail=发现冲突即报错且不移动任何文件。'
       + '只能操作当前项目目录，不递归、不碰隐藏文件。SSH 模式下在 SSH 主机的当前隔离区/工作目录执行。',

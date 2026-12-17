@@ -185,27 +185,27 @@ test('sshPrepare / sshOrganize 远程函数：创建隔离区并按类型整理�
 
   const planned = await sshOrganize({ action: 'plan', root, dir: '' }, env)
   assert.deepEqual(planned.items.map((i) => `${i.from}->${i.to}`), [
-    'a.png->图片/a.png',
-    'b.txt->文档/b.txt',
-    'c.unknown->其他/c.unknown',
+    'a.png->Images/a.png',
+    'b.txt->Documents/b.txt',
+    'c.unknown->Other/c.unknown',
   ])
 
   // 已存在同名分类文件时应用自动改名
-  fs.mkdirSync(path.join(root, '图片'))
-  fs.writeFileSync(path.join(root, '图片', 'a.png'), 'old')
+  fs.mkdirSync(path.join(root, 'Images'))
+  fs.writeFileSync(path.join(root, 'Images', 'a.png'), 'old')
   const applied = await sshOrganize({ action: 'apply', root, dir: '' }, env)
   assert.equal(applied.moved, 3)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a.png')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), true)
-  assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), true)
-  assert.equal(fs.existsSync(path.join(root, '其他', 'c.unknown')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a.png')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a (1).png')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Documents', 'b.txt')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Other', 'c.unknown')), true)
   assert.equal(fs.existsSync(path.join(root, 'sub', 'd.pdf')), true)
   assert.equal(fs.existsSync(path.join(outside, 'secret.txt')), true)
 
   // 子目录整理
   const subApplied = await sshOrganize({ action: 'apply', root, dir: 'sub' }, env)
   assert.equal(subApplied.moved, 1)
-  assert.equal(fs.existsSync(path.join(root, 'sub', '文档', 'd.pdf')), true)
+  assert.equal(fs.existsSync(path.join(root, 'sub', 'Documents', 'd.pdf')), true)
 
   const undoneSub = await sshOrganize({ action: 'undo', root, dir: '' }, env)
   assert.equal(undoneSub.restored, 1)
@@ -215,7 +215,7 @@ test('sshPrepare / sshOrganize 远程函数：创建隔离区并按类型整理�
   assert.equal(undone.restored, 3)
   assert.equal(fs.existsSync(path.join(root, 'b.txt')), true)
   assert.equal(fs.existsSync(path.join(root, 'c.unknown')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), false)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a (1).png')), false)
 
   // 越界 dir 被拒绝
   await assert.rejects(() => sshOrganize({ action: 'plan', root, dir: '../outside' }, env), /越出|\.\./)
@@ -255,12 +255,12 @@ test('deepsafe_sandbox SSH 安全/完全模式：远端选择、sandbox 模式�
   // SSH 模式下 organize_files 在远端执行
   fs.writeFileSync(path.join(quarantine, 'r.png'), 'remote')
   const plan = await organizeTool.execute({ action: 'plan' }, exec)
-  assert.match(plan.summary, /图片\/r\.png/)
+  assert.match(plan.summary, /Images\/r\.png/)
   const applied = await organizeTool.execute({ action: 'apply' }, exec)
   assert.match(applied.summary, /已在 SSH 主机整理 1 个文件/)
-  assert.equal(fs.existsSync(path.join(quarantine, '图片', 'r.png')), true)
+  assert.equal(fs.existsSync(path.join(quarantine, 'Images', 'r.png')), true)
   assert.ok(remoteRuns.some((r) => r.args.action === 'apply' && r.options.sandbox?.mode === 'workspace-write'))
-  assert.equal(fs.existsSync(path.join(localRoot, '图片')), false)
+  assert.equal(fs.existsSync(path.join(localRoot, 'Images')), false)
 
   // 切到 SSH 完全模式：sandbox 升级为 danger-full-access，护栏放行绝对路径，远端目录为 home
   const full = await tool.execute({ action: 'use', mode: 'ssh-full' }, exec)
@@ -308,23 +308,23 @@ test('sshOrganize 冲突策略：fail 预检拒绝、skip 跳过并保留原文�
   const root = prepared.path
   fs.writeFileSync(path.join(root, 'a.png'), 'new')
   fs.writeFileSync(path.join(root, 'b.txt'), 'b')
-  fs.mkdirSync(path.join(root, '图片'))
-  fs.writeFileSync(path.join(root, '图片', 'a.png'), 'old')
+  fs.mkdirSync(path.join(root, 'Images'))
+  fs.writeFileSync(path.join(root, 'Images', 'a.png'), 'old')
 
   await assert.rejects(
     () => sshOrganize({ action: 'apply', root, dir: '', conflict: 'fail' }, env),
-    /整理冲突：目标已存在 1 个文件（图片\/a\.png）；未移动任何文件/,
+    /整理冲突：目标已存在 1 个文件（Images\/a\.png）；未移动任何文件/,
   )
   assert.equal(fs.existsSync(path.join(root, 'b.txt')), true)
-  assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), false)
+  assert.equal(fs.existsSync(path.join(root, 'Documents', 'b.txt')), false)
 
   const skipped = await sshOrganize({ action: 'apply', root, dir: '', conflict: 'skip' }, env)
   assert.equal(skipped.moved, 1)
   assert.equal(skipped.skipped, 1)
-  assert.equal(fs.readFileSync(path.join(root, '图片', 'a.png'), 'utf8'), 'old')
+  assert.equal(fs.readFileSync(path.join(root, 'Images', 'a.png'), 'utf8'), 'old')
   assert.equal(fs.existsSync(path.join(root, 'a.png')), true)
-  assert.equal(fs.existsSync(path.join(root, '图片', 'a (1).png')), false)
-  assert.equal(fs.existsSync(path.join(root, '文档', 'b.txt')), true)
+  assert.equal(fs.existsSync(path.join(root, 'Images', 'a (1).png')), false)
+  assert.equal(fs.existsSync(path.join(root, 'Documents', 'b.txt')), true)
 
   const undone = await sshOrganize({ action: 'undo', root, dir: '' }, env)
   assert.equal(undone.restored, 1)
