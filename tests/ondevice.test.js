@@ -240,28 +240,19 @@ test('端云协作模型：download 下载运行时+权重并剔除无关文件�
   assert.equal((await manager.status()).runtimeInstalled, false)
 })
 
-test('端云协作 overlay：本地 provider、编排 preset、端云协作 worker 与 consult_cloud', () => {
+test('端云协作 overlay：只声明本地 provider，不注册 preset 也不改默认 preset', () => {
   const yaml = buildOnDeviceOverlay(18756)
   assert.match(yaml, /provider: deepsafe-ondevice/)
   assert.match(yaml, /baseURL: http:\/\/127\.0\.0\.1:18756\/v1/)
   assert.match(yaml, /apiKeyEnv: DEEPSAFE_ONDEVICE_API_KEY/)
-  assert.match(yaml, /id: ondevice\b/)
-  assert.match(yaml, /id: ondevice-worker/)
-  assert.match(yaml, /name: deepsafe-harness\/consult/)
-  assert.match(yaml, /agentPreset: ondevice-worker/)
-  assert.match(yaml, /default: ondevice/)
-  assert.match(yaml, /consult_cloud|咨询/)
-  // 宿主云端模型自带工具，负责超出隔离范围的操作；两条 preset 都写明了安全边界。
-  assert.match(yaml, /host-tool-bash/)
-  assert.match(yaml, /host-tool-fs\b/)
-  assert.match(yaml, /安全边界/)
-  assert.match(yaml, /sandbox_permissions/)
-  // 必填 config：tool-fs-search 与 tool-todo 在两条 preset 里都必须带上。
-  assert.equal((yaml.match(/sampleOverCapGlobResults: false/g) || []).length, 2)
-  assert.equal((yaml.match(/allowParallelInProgress: true/g) || []).length, 2)
+  // 端云协作是独立叠加开关：不出现 Agent 预设，也不覆盖 agent-preset-registry 的默认值。
+  assert.doesNotMatch(yaml, /id: ondevice\b/)
+  assert.doesNotMatch(yaml, /ondevice-worker/)
+  assert.doesNotMatch(yaml, /agent-preset-registry/)
+  assert.doesNotMatch(yaml, /default: ondevice/)
+  assert.doesNotMatch(yaml, /sampleOverCapGlobResults|allowParallelInProgress/)
   const configured = buildOnDeviceOverlay(18756, { consultProvider: 'cloud-a', consultModel: 'big' })
-  assert.match(configured, /provider: "cloud-a"/)
-  assert.match(configured, /model: "big"/)
+  assert.equal(configured, yaml)
 })
 
 test('端云协作启停：未就绪拒绝开启；开启写 overlay 并启动服务；关闭停止并移除 overlay', async () => {

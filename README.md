@@ -87,9 +87,9 @@ DSH_HOME=... dsh web
 - **三个工具**：展示 `organize_files`、`scan_clutter`、`deepsafe_sandbox` 的用途，以及可以直接对助手说的示例。
 - **注意**：列出相对路径护栏、Docker 前置步骤与 SSH 会话语义。页面本身不执行命令、不改配置。
 
-模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 开关：显示开启/关闭，点击即可切换。开启会启动本地 `llama-server` 并把新会话的默认 preset 设为 `ondevice`；关闭会停止本地服务并恢复之前的默认 preset。
+模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 开关：显示开启/关闭，点击即可切换。它是独立叠加开关：开启会启动本地 `llama-server`，并把 `subagentModelSelection.defaultModel` 设为 `deepsafe-ondevice/deepsafe-ondevice-9b`，因此**不改你选择的 Agent 预设**，也不改默认 preset，只是在当前预设上叠加“云端模型编排 + 本地 9B 子智能体执行”；关闭会停止本地服务并清除该默认模型设置。
 
-`ondevice` / `ondevice-worker` 是内部 preset，不会再出现在「Agent 预设」选择器里；端云协作只通过模型菜单里的这个开关开启或关闭（切换走 volatile 的 `selectedDefault`，不会重载 preset 注册表）。
+端云协作不再作为 Agent 预设出现（overlay 只声明 provider，不注册 `ondevice` / `ondevice-worker` preset，也不覆盖 `agent-preset-registry` 的默认值）；端云协作只通过模型菜单里的这个开关开启或关闭。切换走 volatile 字段，不会重载 preset 注册表，也不会影响已选 Agent 预设。
 
 ## 配置
 
@@ -116,9 +116,9 @@ DSH_HOME=... dsh web
 - `runtime/`：llama.cpp `llama-server` 及共享库（仅保留运行所需文件，日志在 `logs/`，临时文件在 `tmp/` 且结束即清理）。控制台支持“一键安装运行时”与“一键清理运行时”（清理只删除 `runtime/` 并关闭端云协作，保留模型权重与许可说明）。macOS Apple Silicon 使用官方 `macos-arm64` 包（含 dylib 链接解析）；macOS Intel 暂无官方包，需先 `brew install llama.cpp`（或通过 `DEEPSAFE_LLAMA_SERVER` 指定 `llama-server` 路径），模型仍下载到固定目录，系统 `llama-server` 不会被清理删除
 - `state.json` / `run.json` / `dsh-mode.patch.yml`：状态、本地服务 PID/端口与自动生成的 dsh overlay
 
-开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）：云端模型只做任务编排，具体工作交给本地子智能体（preset `ondevice-worker`）。本地子智能体遇到复杂、不确定或连续失败时，会自动调用 `consult_cloud` 咨询云端模型；**未单独配置时直接使用宿主会话当前选中的云端模型**，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL`（或 `deepsafe-harness/consult` 插件配置的 `provider`/`model`）单独指定咨询模型。关闭端云协作会停止本地服务并移除 overlay，新模式对新会话生效。
+开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）：Agent 预设保持你选择的那一个（标准 / 聊天 / PTC…），云端模型负责任务编排，`subagent` 工具默认把具体工作交给本地 9B 子智能体。另有全局 `consult_cloud` 工具：本地子智能体遇到复杂、不确定或连续失败时，可自动咨询云端模型；**未单独配置时直接使用宿主会话当前选中的云端模型**，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL`（或 `deepsafe-harness/consult` 插件配置的 `provider`/`model`）单独指定咨询模型。关闭端云协作会停止本地服务、清除子智能体默认模型，并让提示词与 `consult_cloud` 不再出现。
 
-**安全边界**：本地 9B 子智能体只允许在 `workspace-write` 项目隔离区内工作。创建时若宿主会话是 `danger-full-access`，它会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主编排 preset 自带 bash 与文件工具，可以直接完成这类操作。
+**安全边界**：本地 9B 子智能体只允许在 `workspace-write` 项目隔离区内工作。它（以 `deepsafe-ondevice` provider 运行即视为本地子智能体）创建时若宿主会话是 `danger-full-access`，会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主云端模型（当前预设）自带 bash 与文件工具，可以直接完成这类操作。
 
 ## 工具
 

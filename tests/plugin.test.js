@@ -68,7 +68,7 @@ test('插件入口元数据与组合包 apply：注册两个工具和全局护�
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-plugin-')))
   const { ctx, registered, guards, disposers } = makeFakeCtx(root)
   apply(ctx, { mode: 'local', network: true, gpu: 'auto' })
-  assert.deepEqual(registered.map((d) => d.name).sort(), ['deepsafe_ondevice', 'deepsafe_sandbox', 'organize_files', 'scan_clutter'])
+  assert.deepEqual(registered.map((d) => d.name).sort(), ['consult_cloud', 'deepsafe_ondevice', 'deepsafe_sandbox', 'organize_files', 'scan_clutter'])
   assert.equal(guards.length, 2)
   assert.equal(deepSafeState.mode, 'local')
   assert.equal(deepSafeState.manager.network, true)
@@ -78,8 +78,8 @@ test('插件入口元数据与组合包 apply：注册两个工具和全局护�
   assert.ok(guards[0]({ name: 'read', arguments: { file_path: '/etc/passwd' } }))
   assert.equal(guards[0]({ name: 'read', arguments: { file_path: 'a.txt' } }), undefined)
 
-  // 停用清理
-  assert.equal(disposers.length, 1)
+  // 停用清理（含新增的端云协作 guidance effect）
+  assert.equal(disposers.length, 2)
 })
 
 test('端云协作 worker 安全边界：禁止提权/切换模式，danger-full-access 会被降回 workspace-write', () => {
