@@ -89,6 +89,8 @@ DSH_HOME=... dsh web
 
 模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 开关：显示开启/关闭，点击即可切换。开启会启动本地 `llama-server` 并把新会话的默认 preset 设为 `ondevice`；关闭会停止本地服务并恢复之前的默认 preset。
 
+`ondevice` / `ondevice-worker` 是内部 preset，不会再出现在「Agent 预设」选择器里；端云协作只通过模型菜单里的这个开关开启或关闭（切换走 volatile 的 `selectedDefault`，不会重载 preset 注册表）。
+
 ## 配置
 
 在 profile 的 `cordis.patch.yml`（或插件包内 `cordis.patch.yml`）里覆盖 `id: deepsafe` 一行的 `config`：

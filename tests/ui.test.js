@@ -238,3 +238,36 @@ test('apply 在 webServer 可用时注册只读状态路由', async () => {
   assert.ok(toggle, '应注册 /deepsafe/ondevice 开关路由')
   assert.equal(typeof toggle.handler, 'function')
 })
+
+test('client 从 Agent 预设 roster 中隐藏 ondevice / ondevice-worker 内部 preset', async () => {
+  const source = fs.readFileSync(path.join(packageRoot, 'client.js'), 'utf8')
+  let loaded
+  vm.runInNewContext(source, { window: { __ModuleLoader__: { load(spec) { loaded = spec } } } }, { filename: 'client.js' })
+  const fakeReact = { createElement() { return null }, useState() {}, useEffect() {}, useCallback() {} }
+  const plugin = loaded.factory((name) => {
+    if (name === 'react') return fakeReact
+    throw new Error(`unexpected require: ${name}`)
+  })
+  const remote = {
+    agentPresets: {
+      list: async () => ({
+        ok: true,
+        value: {
+          presets: [
+            { id: 'ondevice', name: '端云协作' },
+            { id: 'standard', name: '标准模式' },
+            { id: 'ondevice-worker', name: '端云协作子智能体' },
+          ],
+        },
+      }),
+    },
+  }
+  plugin.apply({
+    effect(fn) { fn() },
+    locale: { register() { return () => {} }, bind() { return key => key } },
+    slots: { inject() {}, register() { return () => {} } },
+    inject(deps, cb) { cb({ remote }) },
+  })
+  const result = await remote.agentPresets.list()
+  assert.deepEqual(result.value.presets.map((item) => item.id), ['standard'])
+})

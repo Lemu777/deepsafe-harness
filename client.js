@@ -422,6 +422,32 @@ window.__ModuleLoader__.load({
           label: () => t('toggleLabel'),
           locale: NS,
         }, OnDeviceToggle))
+        // 端云协作/端云协作子智能体是内部 preset，只由上面的模型菜单开关控制；
+        // 不把它们暴露在「Agent 预设」选择器里（那里不是开关该出现的位置）。
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['remote', 'remote.agentPresets'], (scope) => {
+            const ns = scope.remote && scope.remote.agentPresets
+            if (!ns || typeof ns.list !== 'function' || ns.list.__deepsafeFiltered === true) return
+            const original = ns.list
+            const filtered = async (...args) => {
+              const result = await original.apply(ns, args)
+              if (result && result.ok === true && result.value && Array.isArray(result.value.presets)) {
+                return {
+                  ...result,
+                  value: {
+                    ...result.value,
+                    presets: result.value.presets.filter(
+                      (preset) => preset && preset.id !== 'ondevice' && preset.id !== 'ondevice-worker',
+                    ),
+                  },
+                }
+              }
+              return result
+            }
+            filtered.__deepsafeFiltered = true
+            ns.list = filtered
+          })
+        }
       },
     }
   },
