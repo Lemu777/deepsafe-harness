@@ -1,4 +1,4 @@
-# Deepsafe Harness 组合包 patch 层（由 `dsh plugin add` 安装后自动应用于 profile 配置）
+# DeepSafe Harness 组合包 patch 层（由 `dsh plugin add` 安装后自动应用于 profile 配置）
 #
 # 1. 停用 dsh 原生 bash-sandbox 行，改由本包 ./bash（SandboxBashExecutor 子类）提供 ctx.shell：
 #    本机模式沿用 dsh sandbox-local；docker 模式改走 Linux 容器（docker exec）。

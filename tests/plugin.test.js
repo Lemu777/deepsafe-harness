@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { apply, inject, name } from '../index.js'
-import { deepsafeState } from '../lib/state.js'
+import { deepSafeState } from '../lib/state.js'
 import { PATH_DENIED_CODE } from '../lib/paths.js'
 
 function makeFakeCtx(root) {
@@ -42,9 +42,9 @@ test('插件入口元数据与组合包 apply：注册两个工具和全局护�
   apply(ctx, { mode: 'local', network: true, gpu: 'auto' })
   assert.deepEqual(registered.map((d) => d.name).sort(), ['deepsafe_sandbox', 'organize_files'])
   assert.equal(guards.length, 1)
-  assert.equal(deepsafeState.mode, 'local')
-  assert.equal(deepsafeState.manager.network, true)
-  assert.equal(deepsafeState.allowEscalation, false)
+  assert.equal(deepSafeState.mode, 'local')
+  assert.equal(deepSafeState.manager.network, true)
+  assert.equal(deepSafeState.allowEscalation, false)
 
   // 全局护栏接线
   assert.ok(guards[0]({ name: 'read', arguments: { file_path: '/etc/passwd' } }))
@@ -99,10 +99,10 @@ test('deepsafe_sandbox 工具：use / network / status / start 失败路径', as
   const exec = { agent: { session: {} } }
 
   // 无 docker 环境：注入 ENOENT 的 execFile，保证 status 结果确定
-  deepsafeState.manager.execFile = async () => {
+  deepSafeState.manager.execFile = async () => {
     throw Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' })
   }
-  deepsafeState.manager.infoCache = undefined
+  deepSafeState.manager.infoCache = undefined
 
   const status = await tool.execute({ action: 'status' }, exec)
   assert.equal(status.action, 'status')
@@ -111,21 +111,21 @@ test('deepsafe_sandbox 工具：use / network / status / start 失败路径', as
   assert.match(status.summary, /联网：开启（完整联网）/)
 
   const use = await tool.execute({ action: 'use', mode: 'docker' }, exec)
-  assert.equal(deepsafeState.mode, 'docker')
+  assert.equal(deepSafeState.mode, 'docker')
   assert.match(use.summary, /Linux Docker 沙箱/)
 
   await assert.rejects(() => tool.execute({ action: 'use', mode: 'bad' }, exec))
 
   const net = await tool.execute({ action: 'network', enabled: false }, exec)
-  assert.equal(deepsafeState.manager.network, false)
+  assert.equal(deepSafeState.manager.network, false)
   assert.match(net.summary, /已关闭/)
   await assert.rejects(() => tool.execute({ action: 'network' }, exec))
   await tool.execute({ action: 'network', enabled: true }, exec)
-  assert.equal(deepsafeState.manager.network, true)
+  assert.equal(deepSafeState.manager.network, true)
 
   await assert.rejects(() => tool.execute({ action: 'start' }, exec), /未找到 docker 命令/)
 
   const stop = await tool.execute({ action: 'stop' }, exec)
-  assert.equal(deepsafeState.mode, 'local')
+  assert.equal(deepSafeState.mode, 'local')
   assert.match(stop.summary, /切回本机隔离/)
 })

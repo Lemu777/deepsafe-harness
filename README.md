@@ -1,4 +1,4 @@
-# Deepsafe Harness
+# DeepSafe Harness
 
 基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）的**组合包（bundle）插件**，不 fork、不改 dsh 核心，复用其现有子系统实现。**兼容 macOS / Linux / Windows**（宿主端跨平台；SSH 安全模式路径护栏同时适配 POSIX 与 Windows 远端）。
 
@@ -99,7 +99,7 @@ npm test          # node --test（跨平台自动发现 tests/*.test.js，无需
 
 ```
 index.js          插件入口：guard + organize_files + deepsafe_sandbox
-bash.js           DeepsafeBashExecutor：local 收紧 / docker exec 执行
+bash.js           DeepSafeBashExecutor：local 收紧 / docker exec 执行
 lib/paths.js      相对路径校验与 realpath 包含检查
 lib/guard.js      ctx.tools.guard 护栏与 workspaceRoot 解析
 lib/organize.js   分类、计划、执行、撤销栈

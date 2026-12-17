@@ -1,5 +1,5 @@
 /**
- * Deepsafe 的 shell executor：替换 dsh 的 `bash-sandbox` 服务实现。
+ * DeepSafe 的 shell executor：替换 dsh 的 `bash-sandbox` 服务实现。
  *
  * - local 模式：完全沿用 dsh 的 SandboxBashExecutor（macOS Seatbelt / Linux bwrap·Landlock），
  *   只把 `danger-full-access` 强制降回 `workspace-write`（可用配置 allowEscalation 放开）。
@@ -8,7 +8,7 @@
  *   联网、GPU、只读挂载由 DockerSandbox 管理（联网默认开启，可关闭）。
  */
 import { SandboxBashExecutor } from '@deepseek-ai/dsh-bash-sandbox'
-import { deepsafeState } from './lib/state.js'
+import { deepSafeState } from './lib/state.js'
 import { containerWorkdirFor } from './lib/docker.js'
 
 /** 运行结果投影：挂上 sandbox 事实（与 dsh 原生 decorateResult 相同的形状）。 */
@@ -22,22 +22,22 @@ function decorateResult(ex, map, mapError) {
   return ex
 }
 
-export class DeepsafeBashExecutor extends SandboxBashExecutor {
+export class DeepSafeBashExecutor extends SandboxBashExecutor {
   async execute(spec) {
     // SSH 模式下命令由 dsh 的远端执行主机运行，不允许回落到本机 shell（fail-closed）。
-    if (deepsafeState.mode === 'ssh-safe' || deepsafeState.mode === 'ssh-full') {
+    if (deepSafeState.mode === 'ssh-safe' || deepSafeState.mode === 'ssh-full') {
       throw new Error(
-        'Deepsafe 拒绝：当前处于 SSH 模式，命令应由 SSH 执行主机运行，不允许回退到本机 shell。'
+        'DeepSafe 拒绝：当前处于 SSH 模式，命令应由 SSH 执行主机运行，不允许回退到本机 shell。'
         + '若路由异常请先切回 local/docker 再试。',
       )
     }
     const policy = spec.sandboxPolicy ?? this.ctx.sandboxPolicy.resolve()
-    const manager = deepsafeState.manager
-    if (manager !== null && deepsafeState.mode === 'docker') {
+    const manager = deepSafeState.manager
+    if (manager !== null && deepSafeState.mode === 'docker') {
       return this.executeInDocker(spec, policy, manager)
     }
     // 本机隔离：严格边界——除非显式允许，否则任何升级请求都按 workspace-write 执行。
-    if (policy.mode === 'danger-full-access' && deepsafeState.allowEscalation !== true) {
+    if (policy.mode === 'danger-full-access' && deepSafeState.allowEscalation !== true) {
       return super.execute({ ...spec, sandboxPolicy: { ...policy, mode: 'workspace-write' } })
     }
     return super.execute(spec)
@@ -71,4 +71,4 @@ export function pickContainerWorkdir(root, workdir, platform = process.platform)
   return containerWorkdirFor(root, workdir, platform)
 }
 
-export default DeepsafeBashExecutor
+export default DeepSafeBashExecutor

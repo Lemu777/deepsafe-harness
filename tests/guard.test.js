@@ -39,8 +39,8 @@ test('文件类工具：拒绝绝对路径、~、..、符号链接逃逸', () =>
     const denied = checkToolCall(name, args, root)
     assert.ok(denied, `应拒绝 ${name} ${JSON.stringify(args)}`)
     assert.equal(denied.info.code, PATH_DENIED_CODE)
-    assert.equal(denied.info.name, 'DeepsafePathDenied')
-    assert.match(denied.reason, /Deepsafe 拒绝/)
+    assert.equal(denied.info.name, 'DeepSafePathDenied')
+    assert.match(denied.reason, /DeepSafe 拒绝/)
   }
 })
 

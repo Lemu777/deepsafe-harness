@@ -1,5 +1,5 @@
 /**
- * Deepsafe Harness 组合包入口（dsh bundle plugin）。
+ * DeepSafe Harness 组合包入口（dsh bundle plugin）。
  *
  * 复用 DeepSeek Harness 现有子系统，不另造项目/沙箱模型：
  * - 项目边界 = dsh 会话工作目录 / workspace（ctx.sandboxPolicy.resolve 的 workspaceRoot）。
@@ -31,7 +31,7 @@ import {
   sshOrganize,
   sshPrepare,
 } from './lib/ssh.js'
-import { deepsafeState } from './lib/state.js'
+import { deepSafeState } from './lib/state.js'
 
 export const name = 'deepsafe-harness'
 export const inject = ['tools', 'sandboxPolicy']
@@ -86,11 +86,11 @@ export function apply(ctx, config = {}) {
     network: options.network !== false,
     gpu: options.gpu ?? 'auto',
   })
-  deepsafeState.manager = manager
-  deepsafeState.mode = options.mode === 'docker' ? 'docker' : 'local'
-  deepsafeState.allowEscalation = options.allowEscalation === true
-  deepsafeState.ssh = { mode: null, handle: null, host: null, root: null }
-  deepsafeState.sshSessions = new WeakMap()
+  deepSafeState.manager = manager
+  deepSafeState.mode = options.mode === 'docker' ? 'docker' : 'local'
+  deepSafeState.allowEscalation = options.allowEscalation === true
+  deepSafeState.ssh = { mode: null, handle: null, host: null, root: null }
+  deepSafeState.sshSessions = new WeakMap()
 
   const sshHandle = typeof options.sshHandle === 'string' && options.sshHandle.length > 0
     ? options.sshHandle
@@ -125,8 +125,8 @@ export function apply(ctx, config = {}) {
 
   async function leaveSshMode(session) {
     const state = session !== undefined && session !== null
-      ? deepsafeState.sshSessions.get(session)
-      : (deepsafeState.ssh.mode === null ? undefined : deepsafeState.ssh)
+      ? deepSafeState.sshSessions.get(session)
+      : (deepSafeState.ssh.mode === null ? undefined : deepSafeState.ssh)
     if (state === undefined || state === null) return false
     const toolExecHosts = serviceOf(ctx, 'toolExecHosts')
     if (toolExecHosts !== undefined && toolExecHosts !== null && session !== undefined && session !== null) {
@@ -137,21 +137,21 @@ export function apply(ctx, config = {}) {
       if (prev === 'read-only' || prev === 'workspace-write' || prev === 'danger-full-access') {
         setSandboxMode(session, prev)
       }
-      deepsafeState.sshSessions.delete(session)
+      deepSafeState.sshSessions.delete(session)
     }
-    deepsafeState.ssh = { mode: null, handle: null, host: null, root: null }
+    deepSafeState.ssh = { mode: null, handle: null, host: null, root: null }
     return true
   }
 
   async function enterSshMode(session, targetMode, exec) {
     if (session === undefined || session === null) {
-      throw new Error('Deepsafe SSH：进入 SSH 模式需要会话（session）')
+      throw new Error('DeepSafe SSH：进入 SSH 模式需要会话（session）')
     }
     const runtime = sshRuntime
     const toolExecHosts = serviceOf(ctx, 'toolExecHosts')
     if (runtime === null || toolExecHosts === undefined || toolExecHosts === null) {
       throw new Error(
-        'Deepsafe SSH：SSH 执行主机未启用（需要 exec-host、exec-host-ssh、tool-exec-host 组合加载，'
+        'DeepSafe SSH：SSH 执行主机未启用（需要 exec-host、exec-host-ssh、tool-exec-host 组合加载，'
         + `并确认 host=${sshHost} 可达）`,
       )
     }
@@ -165,7 +165,7 @@ export function apply(ctx, config = {}) {
     const remotePath = expandRemotePath(rawTarget, home)
     const prepared = await runtime.prepare(handle, { path: remotePath }, { signal })
     const root = prepared.path
-    const existing = deepsafeState.sshSessions.get(session)
+    const existing = deepSafeState.sshSessions.get(session)
     const prevMode = existing !== undefined
       ? existing.prevSandboxMode
       : ctx.sandboxPolicy.resolve({ session }).mode
@@ -178,9 +178,9 @@ export function apply(ctx, config = {}) {
       throw err
     }
     const state = { mode: targetMode, handle: sshHandle, host: sshHost, root, prevSandboxMode: prevMode }
-    deepsafeState.sshSessions.set(session, state)
-    deepsafeState.ssh = state
-    deepsafeState.mode = targetMode
+    deepSafeState.sshSessions.set(session, state)
+    deepSafeState.ssh = state
+    deepSafeState.mode = targetMode
     return state
   }
 
@@ -191,7 +191,7 @@ export function apply(ctx, config = {}) {
     const sshState = currentSshState(exec)
     if (sshState !== undefined) {
       if (sshRuntime === null) {
-        throw new Error('Deepsafe SSH：远程整理函数未就绪（exec-host 不可用）')
+        throw new Error('DeepSafe SSH：远程整理函数未就绪（exec-host 不可用）')
       }
       const handle = sshRuntime.execHosts.handle(sshState.handle ?? sshHandle)
       const remoteArgs = { action: args.action, root: sshState.root, dir: args.dir ?? '' }
@@ -201,39 +201,39 @@ export function apply(ctx, config = {}) {
       }
       const result = await sshRuntime.organize(handle, remoteArgs, runOptions)
       if (args.action === 'plan') {
-        return { action: 'plan', mode: deepsafeState.mode, summary: formatPlan(result) }
+        return { action: 'plan', mode: deepSafeState.mode, summary: formatPlan(result) }
       }
       if (args.action === 'apply') {
         if (result.moved === 0) {
-          return { action: 'apply', mode: deepsafeState.mode, summary: '没有需要整理的文件。' }
+          return { action: 'apply', mode: deepSafeState.mode, summary: '没有需要整理的文件。' }
         }
         const lines = result.moves.map((m) => `- ${m.from} → ${m.to}`)
         return {
           action: 'apply',
-          mode: deepsafeState.mode,
+          mode: deepSafeState.mode,
           summary: `已在 SSH 主机整理 ${result.moved} 个文件：\n${lines.join('\n')}\n可用 organize_files action=undo 撤销本次整理。`,
         }
       }
       const summary = result.restored === 0 && result.skipped === 0
         ? 'SSH 主机上没有可撤销的整理记录。'
         : `已在 SSH 主机撤销：还原 ${result.restored} 个文件${result.skipped > 0 ? `，跳过 ${result.skipped} 个（原文件已不存在）` : ''}。`
-      return { action: 'undo', mode: deepsafeState.mode, summary }
+      return { action: 'undo', mode: deepSafeState.mode, summary }
     }
     const root = workspaceRootOf(ctx, exec)
     const dir = args.dir ?? ''
     if (args.action === 'plan') {
       const result = await planOrganize(root, dir)
-      return { action: 'plan', mode: deepsafeState.mode, summary: formatPlan(result) }
+      return { action: 'plan', mode: deepSafeState.mode, summary: formatPlan(result) }
     }
     if (args.action === 'apply') {
       const result = await applyOrganize(root, dir, { home: dshHome(process.env) })
       if (result.moved === 0) {
-        return { action: 'apply', mode: deepsafeState.mode, summary: '没有需要整理的文件。' }
+        return { action: 'apply', mode: deepSafeState.mode, summary: '没有需要整理的文件。' }
       }
       const lines = result.moves.map((m) => `- ${m.from} → ${m.to}`)
       return {
         action: 'apply',
-        mode: deepsafeState.mode,
+        mode: deepSafeState.mode,
         summary: `已整理 ${result.moved} 个文件：\n${lines.join('\n')}\n可用 organize_files action=undo 撤销本次整理。`,
       }
     }
@@ -241,7 +241,7 @@ export function apply(ctx, config = {}) {
     const summary = result.restored === 0 && result.skipped === 0
       ? '本项目没有可撤销的整理记录。'
       : `已撤销：还原 ${result.restored} 个文件${result.skipped > 0 ? `，跳过 ${result.skipped} 个（原文件已不存在）` : ''}。`
-    return { action: 'undo', mode: deepsafeState.mode, summary }
+    return { action: 'undo', mode: deepSafeState.mode, summary }
   }
 
   ctx.tools.register(defineTool({
@@ -310,13 +310,13 @@ export function apply(ctx, config = {}) {
         if (args.mode === 'local' || args.mode === 'docker') {
           await leaveSshMode(session)
           if (args.mode === 'docker' && manager === null) {
-            throw new Error('Deepsafe：Docker 管理器未初始化')
+            throw new Error('DeepSafe：Docker 管理器未初始化')
           }
-          deepsafeState.mode = args.mode
+          deepSafeState.mode = args.mode
           return {
             action: 'use',
-            mode: deepsafeState.mode,
-            summary: `执行模式已切换为：${modeLabel(deepsafeState.mode)}。`,
+            mode: deepSafeState.mode,
+            summary: `执行模式已切换为：${modeLabel(deepSafeState.mode)}。`,
           }
         }
         if (isSshMode(args.mode)) {
@@ -340,7 +340,7 @@ export function apply(ctx, config = {}) {
         await manager.setNetwork(args.enabled)
         return {
           action: 'network',
-          mode: deepsafeState.mode,
+          mode: deepSafeState.mode,
           summary: manager.network
             ? 'Linux 沙箱联网已开启（完整联网，Docker 默认 bridge）；下次执行命令自动生效。'
             : 'Linux 沙箱联网已关闭（--network none，容器内无法访问网络）；下次执行命令自动生效。',
@@ -348,12 +348,12 @@ export function apply(ctx, config = {}) {
       }
 
       if (args.action === 'start') {
-        if (isSshMode(deepsafeState.mode)) await leaveSshMode(session)
+        if (isSshMode(deepSafeState.mode)) await leaveSshMode(session)
         const container = await manager.ensure(root, { readOnly: policy.mode === 'read-only' })
-        deepsafeState.mode = 'docker'
+        deepSafeState.mode = 'docker'
         return {
           action: 'start',
-          mode: deepsafeState.mode,
+          mode: deepSafeState.mode,
           summary: `Linux 沙箱已启动（容器 ${container.slice(0, 12)}，项目目录 ${root}，`
             + `联网：${manager.network ? '开启' : '关闭'}）。执行模式已切换为 Linux Docker 沙箱。`,
         }
@@ -363,23 +363,23 @@ export function apply(ctx, config = {}) {
         await leaveSshMode(session)
         await manager.stop(root, { readOnly: false })
         await manager.stop(root, { readOnly: true })
-        deepsafeState.mode = 'local'
+        deepSafeState.mode = 'local'
         return {
           action: 'stop',
-          mode: deepsafeState.mode,
+          mode: deepSafeState.mode,
           summary: '已停止沙箱/退出 SSH 模式，执行模式已切回本机隔离。',
         }
       }
 
       // status
-      const activeSsh = currentSshState(exec) ?? (session === undefined && deepsafeState.ssh.mode !== null ? deepsafeState.ssh : undefined)
+      const activeSsh = currentSshState(exec) ?? (session === undefined && deepSafeState.ssh.mode !== null ? deepSafeState.ssh : undefined)
       const info = await manager.info()
       const status = manager.status()
       const dockerLine = info.installed
         ? (info.running ? `可用（${info.detail}）` : `已安装但不可用：${info.detail}`)
         : '未安装（未找到 docker 命令）'
       const lines = [
-        `执行模式：${modeLabel(activeSsh?.mode ?? deepsafeState.mode)}`,
+        `执行模式：${modeLabel(activeSsh?.mode ?? deepSafeState.mode)}`,
         `SSH 执行主机：host=${sshHost}，handle=${sshHandle}（${sshRuntime === null ? 'exec-host 未加载' : 'exec-host 已加载'}）`,
       ]
       if (activeSsh !== undefined && activeSsh !== null) {
@@ -398,15 +398,15 @@ export function apply(ctx, config = {}) {
         `运行中的沙箱：${status.containers.length === 0 ? '无' : status.containers.map((c) => `${c.name}(${c.cid.slice(0, 12)})`).join('，')}`,
         `当前项目目录：${root}`,
       )
-      return { action: 'status', mode: activeSsh?.mode ?? deepsafeState.mode, summary: lines.join('\n') }
+      return { action: 'status', mode: activeSsh?.mode ?? deepSafeState.mode, summary: lines.join('\n') }
     },
   }))
 
   // 组合包卸载/重载时停掉本插件管理的容器，并清空共享状态。
   ctx.effect(() => () => {
-    if (deepsafeState.manager === manager) deepsafeState.manager = null
-    deepsafeState.ssh = { mode: null, handle: null, host: null, root: null }
-    deepsafeState.sshSessions = new WeakMap()
+    if (deepSafeState.manager === manager) deepSafeState.manager = null
+    deepSafeState.ssh = { mode: null, handle: null, host: null, root: null }
+    deepSafeState.sshSessions = new WeakMap()
     return manager.stopAll()
   }, 'deepsafe-harness')
 }

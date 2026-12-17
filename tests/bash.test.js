@@ -4,17 +4,17 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { SandboxBashExecutor } from '@deepseek-ai/dsh-bash-sandbox'
-import { DeepsafeBashExecutor, pickContainerWorkdir } from '../bash.js'
-import { deepsafeState } from '../lib/state.js'
+import { DeepSafeBashExecutor, pickContainerWorkdir } from '../bash.js'
+import { deepSafeState } from '../lib/state.js'
 
 function tempDir() {
   return fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-bash-')))
 }
 
 function restoreState() {
-  deepsafeState.manager = null
-  deepsafeState.mode = 'local'
-  deepsafeState.allowEscalation = false
+  deepSafeState.manager = null
+  deepSafeState.mode = 'local'
+  deepSafeState.allowEscalation = false
 }
 
 test('docker 模式下 execute 通过 docker exec argv 走 executeArgv，并投影 sandbox 事实', async () => {
@@ -31,10 +31,10 @@ test('docker 模式下 execute 通过 docker exec argv 走 executeArgv，并投�
       return ['docker', 'exec', '-i', '-w', opts.workdir, cid, 'bash', '-c', opts.command]
     },
   }
-  deepsafeState.manager = manager
-  deepsafeState.mode = 'docker'
+  deepSafeState.manager = manager
+  deepSafeState.mode = 'docker'
 
-  const instance = Object.create(DeepsafeBashExecutor.prototype)
+  const instance = Object.create(DeepSafeBashExecutor.prototype)
   instance.ctx = { sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root }) } }
   instance.executeArgv = async (spec, prepare) => {
     const argv = await prepare(new AbortController().signal)
@@ -70,23 +70,23 @@ test('docker 模式下 execute 通过 docker exec argv 走 executeArgv，并投�
 test('local 模式：默认把 danger-full-access 强制降回 workspace-write；allowEscalation 可放开', async () => {
   const root = tempDir()
   const captured = []
-  const parent = Object.getPrototypeOf(DeepsafeBashExecutor.prototype)
+  const parent = Object.getPrototypeOf(DeepSafeBashExecutor.prototype)
   const original = parent.execute
   parent.execute = async function (spec) {
     captured.push(spec.sandboxPolicy)
     return { result: async () => ({ exitCode: 0, stdout: { text: '' }, stderr: { text: '' } }) }
   }
   try {
-    deepsafeState.manager = null
-    deepsafeState.mode = 'docker' // 无 manager 时应回落到本机分支
-    deepsafeState.allowEscalation = false
-    const instance = Object.create(DeepsafeBashExecutor.prototype)
+    deepSafeState.manager = null
+    deepSafeState.mode = 'docker' // 无 manager 时应回落到本机分支
+    deepSafeState.allowEscalation = false
+    const instance = Object.create(DeepSafeBashExecutor.prototype)
     instance.ctx = { sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: root }) } }
 
     await instance.execute({ command: 'ls', sandboxPolicy: { mode: 'danger-full-access', workspaceRoot: root } })
     assert.equal(captured[0].mode, 'workspace-write')
 
-    deepsafeState.allowEscalation = true
+    deepSafeState.allowEscalation = true
     await instance.execute({ command: 'ls', sandboxPolicy: { mode: 'danger-full-access', workspaceRoot: root } })
     assert.equal(captured[1].mode, 'danger-full-access')
 

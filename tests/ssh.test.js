@@ -5,8 +5,8 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { apply } from '../index.js'
-import { DeepsafeBashExecutor } from '../bash.js'
-import { deepsafeState } from '../lib/state.js'
+import { DeepSafeBashExecutor } from '../bash.js'
+import { deepSafeState } from '../lib/state.js'
 import {
   checkRemoteToolCall,
   expandRemotePath,
@@ -241,7 +241,7 @@ test('deepsafe_sandbox SSH 安全/完全模式：远端选择、sandbox 模式�
 
   // 进入 SSH 安全模式
   const safe = await tool.execute({ action: 'use', mode: 'ssh-safe' }, exec)
-  assert.equal(deepsafeState.mode, 'ssh-safe')
+  assert.equal(deepSafeState.mode, 'ssh-safe')
   assert.match(safe.summary, /SSH 安全模式/)
   assert.deepEqual(selections.at(-1).selection, { host: 'deepsafe-ssh', cwd: quarantine })
   assert.equal(fs.statSync(quarantine).isDirectory(), true)
@@ -264,24 +264,24 @@ test('deepsafe_sandbox SSH 安全/完全模式：远端选择、sandbox 模式�
 
   // 切到 SSH 完全模式：sandbox 升级为 danger-full-access，护栏放行绝对路径，远端目录为 home
   const full = await tool.execute({ action: 'use', mode: 'ssh-full' }, exec)
-  assert.equal(deepsafeState.mode, 'ssh-full')
+  assert.equal(deepSafeState.mode, 'ssh-full')
   assert.match(full.summary, /SSH 完全模式/)
   assert.deepEqual(selections.at(-1).selection, { host: 'deepsafe-ssh', cwd: remoteHome })
   assert.deepEqual(session.appends.at(-1), { event: 'sandbox/mode', payload: { mode: 'danger-full-access' } })
   assert.equal(guard({ name: 'read', arguments: { file_path: '/etc/passwd' }, agent: { session } }), undefined)
 
   // status 反映 SSH 状态
-  deepsafeState.manager.execFile = async () => {
+  deepSafeState.manager.execFile = async () => {
     throw Object.assign(new Error('spawn docker ENOENT'), { code: 'ENOENT' })
   }
-  deepsafeState.manager.infoCache = undefined
+  deepSafeState.manager.infoCache = undefined
   const status = await tool.execute({ action: 'status' }, exec)
   assert.match(status.summary, /SSH 完全模式/)
   assert.match(status.summary, new RegExp(remoteHome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
 
   // 切回本机：取消远端选择 + 恢复进入前 sandbox mode + 护栏回到项目根
   const back = await tool.execute({ action: 'use', mode: 'local' }, exec)
-  assert.equal(deepsafeState.mode, 'local')
+  assert.equal(deepSafeState.mode, 'local')
   assert.match(back.summary, /本机隔离/)
   assert.equal(selections.at(-1).selection, undefined)
   assert.deepEqual(session.appends.at(-1), { event: 'sandbox/mode', payload: { mode: 'workspace-write' } })
@@ -290,14 +290,14 @@ test('deepsafe_sandbox SSH 安全/完全模式：远端选择、sandbox 模式�
 })
 
 test('SSH 模式下 bash executor 拒绝回落到本机 shell', async () => {
-  deepsafeState.mode = 'ssh-safe'
+  deepSafeState.mode = 'ssh-safe'
   try {
-    const instance = Object.create(DeepsafeBashExecutor.prototype)
+    const instance = Object.create(DeepSafeBashExecutor.prototype)
     instance.ctx = { sandboxPolicy: { resolve: () => ({ mode: 'workspace-write', workspaceRoot: '/tmp' }) } }
     await assert.rejects(() => instance.execute({ command: 'ls' }), /SSH 模式/)
   } finally {
-    deepsafeState.mode = 'local'
-    deepsafeState.manager = null
+    deepSafeState.mode = 'local'
+    deepSafeState.manager = null
   }
 })
 
