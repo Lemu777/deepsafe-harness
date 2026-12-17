@@ -9,6 +9,8 @@ import zlib from 'node:zlib'
 import {
   OnDeviceManager,
   buildOnDeviceOverlay,
+  buildOnDeviceServerArgs,
+  detectOnDeviceLimits,
   extractTarGz,
   extractZip,
   ONDEVICE_API_KEY_ENV,
@@ -527,4 +529,28 @@ test('控制台：POST runtime-install / runtime-remove 一键安装与清理运
   } finally {
     await handle.close()
   }
+})
+
+
+test('端云协作并发：按内存自动限制 llama-server 并行槽位，可用环境变量覆盖', () => {
+  const giB = 1024 ** 3
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: {}, cpuCount: 10 }).parallel, 1)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 24 * giB, env: {}, cpuCount: 10 }).parallel, 2)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 48 * giB, env: {}, cpuCount: 10 }).parallel, 3)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 64 * giB, env: {}, cpuCount: 10 }).parallel, 4)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: { DEEPSAFE_ONDEVICE_MAX_PARALLEL: '2' } }).parallel, 2)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: { DEEPSAFE_ONDEVICE_MAX_PARALLEL: '0' } }).parallel, 1)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: {}, cpuCount: 10 }).contextSize, 32768)
+})
+
+test('端云协作 Metal：macOS 显式全量 GPU 层、flash-attn、threads，并传 --parallel', () => {
+  const args = buildOnDeviceServerArgs({ modelPath: '/m.gguf', port: 1234, platform: 'darwin', contextSize: 32768, parallel: 1, threads: 5 })
+  assert.equal(args[args.indexOf('--parallel') + 1], '1')
+  assert.equal(args[args.indexOf('-c') + 1], '32768')
+  assert.equal(args[args.indexOf('--n-gpu-layers') + 1], 'all')
+  assert.equal(args[args.indexOf('--flash-attn') + 1], 'on')
+  assert.equal(args[args.indexOf('--threads') + 1], '5')
+  const linux = buildOnDeviceServerArgs({ modelPath: '/m.gguf', port: 1234, platform: 'linux' })
+  assert.equal(linux.includes('--n-gpu-layers'), false)
+  assert.equal(linux[linux.indexOf('--parallel') + 1], '1')
 })

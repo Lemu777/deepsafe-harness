@@ -118,6 +118,8 @@ DSH_HOME=... dsh web
 
 开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）：Agent 预设保持你选择的那一个（标准 / 聊天 / PTC…），云端模型负责任务编排，`subagent` 工具默认把具体工作交给本地 9B 子智能体。另有全局 `consult_cloud` 工具：本地子智能体遇到复杂、不确定或连续失败时，可自动咨询云端模型；**未单独配置时直接使用宿主会话当前选中的云端模型**，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL`（或 `deepsafe-harness/consult` 插件配置的 `provider`/`model`）单独指定咨询模型。关闭端云协作会停止本地服务、清除子智能体默认模型，并让提示词与 `consult_cloud` 不再出现。
 
+**并发与 Metal**：启动 `llama-server` 时会按本机内存自动决定 `--parallel`（16GB→1，20–40GB→2，40–64GB→3，64GB+→4，可用 `DEEPSAFE_ONDEVICE_MAX_PARALLEL` 覆盖），超出的请求只在服务端排队；16GB 机器上固定 1 并发，避免默认 4 个 slot 把 32768 的共享 KV 挤爆（日志里的 `Context size has been exceeded`）和系统 OOM。Apple Silicon 下显式传 `--n-gpu-layers all --flash-attn on`（线程数为 CPU 可用核数的一半）；`run.json` 与 `status` 返回 `contextSize`/`maxParallel`。
+
 **安全边界**：本地 9B 子智能体只允许在 `workspace-write` 项目隔离区内工作。它（以 `deepsafe-ondevice` provider 运行即视为本地子智能体）创建时若宿主会话是 `danger-full-access`，会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主云端模型（当前预设）自带 bash 与文件工具，可以直接完成这类操作。
 
 ## 工具
