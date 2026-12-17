@@ -9,6 +9,7 @@ import {
   assertSafeRelative,
   canonicalize,
   isInsideRoot,
+  normalizeRealPath,
   resolveStrict,
   resolveWorkdir,
 } from '../lib/paths.js'
@@ -25,7 +26,10 @@ test('assertSafeRelative 接受普通相对路径与点号', () => {
 })
 
 test('assertSafeRelative 拒绝绝对路径/~ /.. /NUL/盘符/空', () => {
-  const bad = ['/etc/passwd', '~/secret', 'a/../b', '..', '../x', 'a\0b', '', '   ', 'C:\\Windows', '\\\\server\\share']
+  const bad = [
+    '/etc/passwd', '~/secret', 'a/../b', '..', '../x', 'a\0b', '', '   ',
+    'C:\\Windows', 'C:relative', '\\\\?\\C:\\Windows', '\\\\server\\share', '//server/share',
+  ]
   for (const input of bad) {
     assert.throws(() => assertSafeRelative(input), (err) => {
       assert.ok(err instanceof PathDeniedError)
@@ -45,7 +49,7 @@ test('resolveStrict 解析项目内路径并规范成真实路径', () => {
   assert.equal(r.rel, 'sub/a.txt')
   // 不存在的文件（例如 write 新建）也能解析
   const w = resolveStrict(root, 'sub/new.txt')
-  assert.equal(w.rel, path.join('sub', 'new.txt'))
+  assert.equal(w.rel, 'sub/new.txt')
 })
 
 test('resolveStrict 拒绝符号链接逃逸出项目', () => {
@@ -64,6 +68,12 @@ test('isInsideRoot / canonicalize / canonicalRoot', () => {
   assert.equal(isInsideRoot(real, real), true)
   assert.equal(isInsideRoot(real, path.dirname(real)), false)
   assert.equal(isInsideRoot(real, `${real}-evil`), false)
+  // 以 ".." 开头的合法文件名不应被误判为越界
+  assert.equal(isInsideRoot(real, path.join(real, '..foo')), true)
+  assert.equal(normalizeRealPath('\\\\?\\C:\\Users\\me', 'win32'), 'C:\\Users\\me')
+  assert.equal(normalizeRealPath('\\\\?\\UNC\\srv\\share\\p', 'win32'), '\\\\srv\\share\\p')
+  assert.equal(normalizeRealPath('/home/u', 'linux'), '/home/u')
+  assert.equal(normalizeRealPath('C:\\Users\\me', 'linux'), 'C:\\Users\\me')
   const notYet = canonicalize(path.join(real, 'no', 'file.txt'))
   assert.equal(notYet, path.join(real, 'no', 'file.txt'))
 })

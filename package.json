@@ -1,7 +1,7 @@
 {
   "name": "deepsafe-harness",
-  "version": "0.2.0",
-  "description": "Strict-confinement bundle for DeepSeek Harness (dsh): relative-path-only file guard, project-scoped workspace, safe auto file organizer, a switchable Linux Docker sandbox (network on by default, optional GPU), and two SSH modes (ssh-safe quarantine-only / ssh-full complete remote access) with all file tools executed on the SSH host.",
+  "version": "0.3.0",
+  "description": "Cross-platform (macOS / Linux / Windows) strict-confinement bundle for DeepSeek Harness (dsh): relative-path-only file guard, project-scoped workspace, safe auto file organizer, switchable Linux Docker sandbox (network on by default, optional GPU), and SSH safe/full modes with all file tools executed on the SSH host.",
   "license": "MIT",
   "type": "module",
   "main": "./index.js",
@@ -27,7 +27,7 @@
     }
   },
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": ">=4.0.0 <5",
@@ -57,7 +57,11 @@
     "sandbox",
     "file-organizer",
     "docker",
-    "macos"
+    "ssh",
+    "macos",
+    "linux",
+    "windows",
+    "cross-platform"
   ],
   "engines": {
     "node": ">=22"

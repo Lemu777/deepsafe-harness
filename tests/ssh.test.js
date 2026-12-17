@@ -118,6 +118,31 @@ test('expandRemotePath: 展开 ~ 与 ~/，拒绝相对路径', () => {
   assert.equal(expandRemotePath('/srv/work', '/home/u'), '/srv/work')
   assert.throws(() => expandRemotePath('relative', '/home/u'), /绝对路径/)
   assert.throws(() => expandRemotePath('', '/home/u'), /不能为空/)
+
+  // Windows 远端 home：按 win32 语义展开并保持反斜杠
+  assert.equal(expandRemotePath('~/deepsafe-quarantine', 'C:\\Users\\u'), 'C:\\Users\\u\\deepsafe-quarantine')
+  assert.equal(expandRemotePath('~', 'C:\\Users\\u'), 'C:\\Users\\u')
+  assert.equal(expandRemotePath('D:\\work', 'C:\\Users\\u'), 'D:\\work')
+  assert.throws(() => expandRemotePath('relative', 'C:\\Users\\u'), /绝对路径/)
+})
+
+test('SSH 安全模式远端护栏：Windows 远端隔离区按 win32 规则校验', () => {
+  const root = 'C:\\Users\\u\\deepsafe-quarantine'
+  assert.equal(checkRemoteToolCall('read', { file_path: 'a\\b.txt' }, root), undefined)
+  assert.equal(checkRemoteToolCall('read', { file_path: 'a/b.txt' }, root), undefined)
+  assert.ok(checkRemoteToolCall('read', { file_path: '/etc/passwd' }, root))
+  assert.ok(checkRemoteToolCall('read', { file_path: '\\\\server\\share\\x' }, root))
+  assert.ok(checkRemoteToolCall('write', { file_path: '..\\escape.txt' }, root))
+  assert.ok(checkRemoteToolCall('read', { file_path: 'C:relative' }, root))
+  assert.ok(checkRemoteToolCall('read', { file_path: 'D:\\data\\x' }, root))
+  assert.equal(
+    checkRemoteToolCall('bash', { workdir: 'C:\\Users\\u\\deepsafe-quarantine\\sub' }, root),
+    undefined,
+  )
+  assert.ok(checkRemoteToolCall('bash', { workdir: 'C:\\Users\\u' }, root))
+  assert.ok(checkRemoteToolCall('organize_files', { dir: 'C:\\Windows' }, root))
+  assert.equal(resolveRemoteStrict(root, '.', 'x'), root)
+  assert.equal(resolveRemoteStrict(root, 'sub', 'x'), 'C:\\Users\\u\\deepsafe-quarantine\\sub')
 })
 
 test('SSH 安全模式远端护栏：相对路径放行，绝对/../~/patch 越界拒绝', () => {

@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { SandboxBashExecutor } from '@deepseek-ai/dsh-bash-sandbox'
-import { DeepsafeBashExecutor } from '../bash.js'
+import { DeepsafeBashExecutor, pickContainerWorkdir } from '../bash.js'
 import { deepsafeState } from '../lib/state.js'
 
 function tempDir() {
@@ -51,7 +51,7 @@ test('docker 模式下 execute 通过 docker exec argv 走 executeArgv，并投�
   })
   const result = await ex.result()
   assert.deepEqual(seen[0].argv, [
-    'docker', 'exec', '-i', '-w', path.join(root, 'sub'), 'cid-xyz', 'bash', '-c', 'echo hi',
+    'docker', 'exec', '-i', '-w', pickContainerWorkdir(root, path.join(root, 'sub')), 'cid-xyz', 'bash', '-c', 'echo hi',
   ])
   assert.deepEqual(manager.ensureCalls, [{ root, opts: { readOnly: false } }])
   assert.deepEqual(result.sandbox, { mode: 'workspace-write', denied: false, enforcement: 'full' })
@@ -63,7 +63,7 @@ test('docker 模式下 execute 通过 docker exec argv 走 executeArgv，并投�
     sandboxPolicy: { mode: 'read-only', workspaceRoot: root },
   })
   assert.deepEqual(manager.ensureCalls[1], { root, opts: { readOnly: true } })
-  assert.equal(seen[1].argv[4], root)
+  assert.equal(seen[1].argv[4], pickContainerWorkdir(root, '/etc'))
   restoreState()
 })
 

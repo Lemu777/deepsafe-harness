@@ -7,8 +7,10 @@ import {
   DEFAULT_IMAGE,
   DockerError,
   DockerSandbox,
+  WINDOWS_CONTAINER_ROOT,
   buildDockerRunArgs,
   containerNameFor,
+  containerWorkdirFor,
 } from '../lib/docker.js'
 import { pickContainerWorkdir } from '../bash.js'
 
@@ -34,7 +36,7 @@ test('containerNameFor 稳定、12 位 hex、只读后缀', () => {
 })
 
 test('buildDockerRunArgs：默认完整联网（不加 --network）', () => {
-  const args = buildDockerRunArgs({ root: '/proj', name: 'c1' })
+  const args = buildDockerRunArgs({ root: '/proj', name: 'c1', platform: 'linux' })
   assert.equal(args[0], 'run')
   assert.equal(args.includes('--network'), false)
   assert.ok(args.includes(DEFAULT_IMAGE))
@@ -45,19 +47,31 @@ test('buildDockerRunArgs：默认完整联网（不加 --network）', () => {
 })
 
 test('buildDockerRunArgs：network=false → --network none；gpu/readOnly/uid 参数', () => {
-  const closed = buildDockerRunArgs({ root: '/proj', name: 'c1', network: false })
+  const closed = buildDockerRunArgs({ root: '/proj', name: 'c1', network: false, platform: 'linux' })
   const idx = closed.indexOf('--network')
   assert.ok(idx >= 0)
   assert.equal(closed[idx + 1], 'none')
 
-  const gpu = buildDockerRunArgs({ root: '/proj', name: 'c1', gpu: true })
+  const gpu = buildDockerRunArgs({ root: '/proj', name: 'c1', gpu: true, platform: 'linux' })
   assert.ok(gpu.includes('--gpus') && gpu.includes('all'))
   assert.ok(gpu.includes('NVIDIA_VISIBLE_DEVICES=all'))
 
-  const ro = buildDockerRunArgs({ root: '/proj', name: 'c1', readOnly: true, uid: 501, gid: 20 })
+  const ro = buildDockerRunArgs({ root: '/proj', name: 'c1', readOnly: true, uid: 501, gid: 20, platform: 'linux' })
   assert.ok(ro.includes('/proj:/proj:ro'))
   assert.ok(ro.includes('--user') && ro.includes('501:20'))
   assert.ok(ro.includes('HOME=/tmp'))
+})
+
+test('buildDockerRunArgs：Windows 用 --mount 映射到 /workspace，避免盘符冒号破坏 -v', () => {
+  const win = buildDockerRunArgs({ root: 'C:\\Users\\me\\proj', name: 'c1', platform: 'win32' })
+  assert.equal(win.includes('-v'), false)
+  const mountIdx = win.indexOf('--mount')
+  assert.ok(mountIdx >= 0)
+  assert.equal(win[mountIdx + 1], `type=bind,source=C:\\Users\\me\\proj,target=${WINDOWS_CONTAINER_ROOT}`)
+  const wIdx = win.indexOf('-w')
+  assert.equal(win[wIdx + 1], WINDOWS_CONTAINER_ROOT)
+  const ro = buildDockerRunArgs({ root: 'C:\\Users\\me\\proj', name: 'c1', platform: 'win32', readOnly: true })
+  assert.ok(ro.includes(`type=bind,source=C:\\Users\\me\\proj,target=${WINDOWS_CONTAINER_ROOT},readonly`))
 })
 
 test('execArgv 构造 docker exec 参数（含 -w 与 env）', () => {
@@ -75,11 +89,17 @@ test('pickContainerWorkdir：项目内用原路径，项目外回落根', () => 
   const outside = tempDir()
   const realRoot = fs.realpathSync.native(root)
   fs.mkdirSync(path.join(realRoot, 'sub'))
-  assert.equal(pickContainerWorkdir(root, path.join(realRoot, 'sub')), path.join(realRoot, 'sub'))
-  assert.equal(pickContainerWorkdir(root, 'sub'), path.join(realRoot, 'sub'))
-  assert.equal(pickContainerWorkdir(root, outside), realRoot)
-  assert.equal(pickContainerWorkdir(root, undefined), realRoot)
-  assert.equal(pickContainerWorkdir(root, ''), realRoot)
+  assert.equal(pickContainerWorkdir(root, path.join(realRoot, 'sub'), 'linux'), path.join(realRoot, 'sub'))
+  assert.equal(pickContainerWorkdir(root, 'sub', 'linux'), path.join(realRoot, 'sub'))
+  assert.equal(pickContainerWorkdir(root, outside, 'linux'), realRoot)
+  assert.equal(pickContainerWorkdir(root, undefined, 'linux'), realRoot)
+  assert.equal(pickContainerWorkdir(root, '', 'linux'), realRoot)
+
+  // Windows 宿主：宿主子目录映射到容器 /workspace
+  assert.equal(containerWorkdirFor(root, 'sub', 'win32'), `${WINDOWS_CONTAINER_ROOT}/sub`)
+  assert.equal(containerWorkdirFor(root, path.join(realRoot, 'sub'), 'win32'), `${WINDOWS_CONTAINER_ROOT}/sub`)
+  assert.equal(containerWorkdirFor(root, outside, 'win32'), WINDOWS_CONTAINER_ROOT)
+  assert.equal(containerWorkdirFor(root, undefined, 'win32'), WINDOWS_CONTAINER_ROOT)
 })
 
 test('info：ENOENT → 未安装；其他错误 → 已安装但不可用；成功解析 runtimes', async () => {
@@ -163,7 +183,7 @@ test('ensure：docker 不可用时抛出清晰错误；只读挂载使用独立�
     if (args[0] === 'run') return { stdout: 'ro-cid\n' }
     return { stdout: '' }
   })
-  const sandbox = new DockerSandbox({ execFile })
+  const sandbox = new DockerSandbox({ execFile, platform: 'linux' })
   const cid = await sandbox.ensure(root, { readOnly: true })
   assert.equal(cid, 'ro-cid')
   const run = calls.find((c) => c.args[0] === 'run')

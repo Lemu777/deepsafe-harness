@@ -15,7 +15,7 @@
     - id: deepsafe
       name: deepsafe-harness
       config:
-        # local = 本机隔离（macOS Seatbelt / Linux bwrap·Landlock）；docker = Linux Docker 沙箱
+        # local = 本机隔离（由 dsh sandbox 提供：macOS Seatbelt / Linux bwrap·Landlock / Windows ACL）；docker = Linux Docker 沙箱
         # SSH 模式（ssh-safe / ssh-full）由 deepsafe_sandbox action=use 按会话切换
         mode: local
         # Linux 沙箱默认完整联网；设为 false 则 --network none
@@ -41,8 +41,8 @@
         displayName: SSH
         # SSH 别名或 user@host（可用环境变量 DEEPSAFE_SSH_HOST 覆盖）
         host: !!js "process.env.DEEPSAFE_SSH_HOST || 'deepsafe-ssh'"
-        # 默认复用本机 ~/.ssh/known_hosts（可用 DEEPSAFE_KNOWN_HOSTS 覆盖），仍严格校验 host key
-        knownHostsFile: !!js "process.env.DEEPSAFE_KNOWN_HOSTS || ((process.env.HOME || '/root') + '/.ssh/known_hosts')"
+        # 默认复用本机 ~/.ssh/known_hosts（按平台取用户 home，可用 DEEPSAFE_KNOWN_HOSTS 覆盖），仍严格校验 host key
+        knownHostsFile: !!js "process.env.DEEPSAFE_KNOWN_HOSTS || (typeof process.getBuiltinModule === 'function' ? process.getBuiltinModule('node:path').join(process.getBuiltinModule('node:os').homedir(), '.ssh', 'known_hosts') : ((process.env.HOME || process.env.USERPROFILE || '/root') + '/.ssh/known_hosts'))"
     - id: tool-exec-host
       name: '@deepseek-ai/dsh-tool-exec-host'
       config:

@@ -7,10 +7,9 @@
  *   容器只挂载当前项目目录（宿主同路径），看不到项目外的任何宿主文件；
  *   联网、GPU、只读挂载由 DockerSandbox 管理（联网默认开启，可关闭）。
  */
-import path from 'node:path'
 import { SandboxBashExecutor } from '@deepseek-ai/dsh-bash-sandbox'
 import { deepsafeState } from './lib/state.js'
-import { canonicalRoot, canonicalize, isInsideRoot } from './lib/paths.js'
+import { containerWorkdirFor } from './lib/docker.js'
 
 /** 运行结果投影：挂上 sandbox 事实（与 dsh 原生 decorateResult 相同的形状）。 */
 function decorateResult(ex, map, mapError) {
@@ -50,7 +49,9 @@ export class DeepsafeBashExecutor extends SandboxBashExecutor {
     const ex = await this.executeArgv(spec, async (signal) => {
       const container = await manager.ensure(policy.workspaceRoot, { readOnly })
       signal.throwIfAborted()
-      const workdir = pickContainerWorkdir(policy.workspaceRoot, spec.workdir)
+      const workdir = typeof manager.containerWorkdir === 'function'
+        ? manager.containerWorkdir(policy.workspaceRoot, spec.workdir)
+        : pickContainerWorkdir(policy.workspaceRoot, spec.workdir)
       const env = { ...(spec.env ?? {}), ...(spec.dshEnv ?? {}) }
       argv = manager.execArgv(container, { workdir, command: spec.command, env })
       return argv
@@ -62,14 +63,12 @@ export class DeepsafeBashExecutor extends SandboxBashExecutor {
   }
 }
 
-/** 容器内工作目录：仍位于项目根内则用宿主同路径，否则回落项目根。 */
-export function pickContainerWorkdir(root, workdir) {
-  const realRoot = canonicalRoot(root)
-  if (typeof workdir !== 'string' || workdir.length === 0) return realRoot
-  const candidate = path.isAbsolute(workdir) ? workdir : path.resolve(realRoot, workdir)
-  if (!isInsideRoot(realRoot, candidate)) return realRoot
-  const canonical = canonicalize(candidate)
-  return isInsideRoot(realRoot, canonical) ? canonical : realRoot
+/**
+ * 容器内工作目录：POSIX 用宿主同路径；Windows 映射到容器 `/workspace/...`；
+ * 项目外或不存在时回落容器项目根。
+ */
+export function pickContainerWorkdir(root, workdir, platform = process.platform) {
+  return containerWorkdirFor(root, workdir, platform)
 }
 
 export default DeepsafeBashExecutor
