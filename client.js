@@ -151,6 +151,8 @@ window.__ModuleLoader__.load({
       ondeviceNotInstalled: '未下载',
       ondeviceContext: '上下文 {n}',
       ondeviceModelFailed: '切换端云协作模型失败：{error}',
+      ondeviceDownload: '点击下载',
+      ondeviceMultimodalOn: 'E2B 多模态已加载：图像 + 音频编码器投影文件已就绪',
     })
     Object.assign(en, {
       toggleLabel: 'Edge–cloud collaboration',
@@ -167,6 +169,8 @@ window.__ModuleLoader__.load({
       ondeviceNotInstalled: 'Not installed',
       ondeviceContext: 'context {n}',
       ondeviceModelFailed: 'Could not switch the edge–cloud model: {error}',
+      ondeviceDownload: 'click to download',
+      ondeviceMultimodalOn: 'E2B multimodal loaded: image + audio encoder projector is ready',
     })
 
     const MENU_CSS = [
@@ -243,13 +247,13 @@ window.__ModuleLoader__.load({
           .catch((error) => { if (active) setState({ phase: 'error', data: null, error: String((error && error.message) || error), pending: null }) })
         return () => { active = false }
       }, [])
-      function choose(id) {
+      function choose(model) {
         if (state.pending !== null) return
-        setState((prev) => ({ ...prev, pending: id, error: null }))
+        setState((prev) => ({ ...prev, pending: model.id, error: null }))
         fetch('/deepsafe/ondevice', {
           method: 'POST', credentials: 'same-origin',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ model: id }),
+          body: JSON.stringify(model.installed === true ? { model: model.id } : { downloadModel: model.id }),
         })
           .then(async (response) => {
             const data = await response.json().catch(() => ({}))
@@ -272,15 +276,18 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
           data.models.map((m) => h('button', {
             key: m.id, type: 'button', className: 'dsafe-btn',
-            disabled: state.pending !== null || m.selected === true || m.installed !== true,
-            title: m.installed === true ? undefined : t('ondeviceNotInstalled'),
-            onClick: () => choose(m.id),
+            disabled: state.pending !== null || m.selected === true,
+            title: m.installed === true ? undefined : t('ondeviceDownload'),
+            onClick: () => choose(m),
           },
             m.label
             + (m.selected === true ? ' · ' + t('ondeviceInUse') : '')
             + (m.recommended === true ? ' · ' + t('ondeviceRecommended') : '')
-            + ' · ' + (m.installed === true ? '' : t('ondeviceNotInstalled') + ' · ')
+            + ' · ' + (m.installed === true ? '' : t('ondeviceNotInstalled') + ' · ' + t('ondeviceDownload') + ' · ')
             + t('ondeviceContext', { n: m.contextSize })))),
+        data.mmprojInstalled === true && data.selectedModel === 'e2b'
+          ? h('p', { className: 'dsafe-muted dsafe-small' }, t('ondeviceMultimodalOn'))
+          : null,
         state.error !== null ? h('p', { className: 'dsafe-error' }, t('ondeviceModelFailed', { error: state.error })) : null)
     }
 

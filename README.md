@@ -1,5 +1,7 @@
 # DeepSafe Harness
 
+> 更新日志：[CHANGELOG.md](CHANGELOG.md)
+
 基于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（dsh）的**组合包（bundle）插件**，不 fork、不改 dsh 核心，复用其现有子系统实现。**兼容 macOS / Linux / Windows**（宿主端跨平台；SSH 安全模式路径护栏同时适配 POSIX 与 Windows 远端）。
 
 - **跨平台一键安装（两种模式）**：`install.sh` / `install.ps1` / `install.cmd` 调用同一个 Node 安装器（要求系统已有 Node.js ≥ 22）：`--mode bundled` 一键把 dsh 运行时 + 插件 + 启动器装进系统应用数据目录（不写工作/生活目录、不写全局 `node_modules`）；`--mode plugin` 复用已有 dsh，只复制插件并注册到现有 profile。所有自有状态（`DSH_HOME`、报告、撤销栈、缓存、日志）默认落应用数据目录：macOS `~/Library/Application Support/DeepSafeHarness`、Windows `%LOCALAPPDATA%\DeepSafeHarness`、Linux `$XDG_DATA_HOME/deepsafe-harness`（或 `~/.local/share/deepsafe-harness`）。
@@ -112,7 +114,7 @@ DSH_HOME=... dsh web
 
 在 DeepSafe 本地控制台（`deepsafe console` / 桌面端）的“端云协作”卡片按需下载并开启；默认不随包分发任何权重或二进制。所有文件固定在 `<appDir>/on-device/`。可用模型（均来自 MiraAgent v1.0.0 的 Q4_K_M，CC BY-NC-ND 4.0，保留 `licenses/NOTICE.txt` 署名，不可商用，下载走分卷 + 逐卷 MD5 + 合并后 MD5）：
 
-- `models/ondevice-e2b.gguf`：Mira-E2B-v2 q4_k_m，约 3.0 GB，上下文上限 131072；**16GB 机器自动推荐 E2B**
+- `models/ondevice-e2b.gguf`：Mira-E2B-v2 q4_k_m，约 3.0 GB，上下文上限 131072；**16GB 机器自动推荐 E2B**；支持图像 + 音频（另需官方 mmproj 投影文件）
 - `models/ondevice-4b.gguf`：Mira-4B q4_k_m，约 2.7 GB，上下文上限 262144；24GB+ 自动推荐
 - `models/ondevice-9b.gguf`：Mira-9B q4_k_m，约 5.7 GB，上下文上限 262144；48GB+ 自动推荐
 
@@ -122,6 +124,8 @@ DSH_HOME=... dsh web
 开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）。Agent 预设保持你选择的那一个（标准 / 聊天 / PTC…）不变。端云协作现在的用途是**把小任务自动派发到端侧以节约 token**：系统提示要求云端模型在遇到简单、不重要、容错率高的任务时，用 `subagent` 并显式指定 provider `deepsafe-ondevice` 和当前端侧模型；不设 `defaultModel`，所以普通子智能体仍继承云端。另有全局 `consult_cloud` 工具：本地子智能体遇到复杂或不确定时，可自动咨询云端模型；未单独配置时直接使用宿主会话当前选中的云端模型，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL` 单独指定。关闭端云协作会停止本地服务、移除本地路由并让提示词失效。
 
 **并发、上下文与 Metal**：启动 `llama-server` 时按本机内存自动决定 `--parallel`（16GB→1，20–40GB→2，40–64GB→3，64GB+→4，可用 `DEEPSAFE_ONDEVICE_MAX_PARALLEL` 覆盖），超出的请求只在服务端排队。上下文不是固定值：按「总内存 − 模型大小 − 系统预留」与每 token KV 字节数计算，并封顶在各 GGUF 的 `context_length`（16GB 时 E2B→131072、4B→106496、9B→81920；`DEEPSAFE_ONDEVICE_CONTEXT_SIZE` 可覆盖）。KV 用 q8_0 量化、`--flash-attn on`；`--chat-template-kwargs` 关闭 Qwen thinking，避免 8192 输出预算被 reasoning 吃光；Apple Silicon 显式传 `--n-gpu-layers all`（线程数为 CPU 可用核数的一半）。`run.json` 与 `status` 返回 `contextSize` / `maxParallel` / `selectedModel` / `models`（含推荐）。
+
+**E2B 多模态**：E2B 的 MiraAgent GGUF 是文本权重，另配官方 `ggml-org/gemma-4-E2B-it-GGUF` 的 `mmproj-gemma-4-E2B-it-Q8_0.gguf`（557 MB，sha256 校验，存为 `models/mmproj-gemma-4-e2b-Q8_0.gguf`）。`llama-server --mmproj` 加载后同时具备 vision/audio 编码器（`/props` 的 `modalities`：vision、video、audio）；overlay 给 E2B 声明 `input: [text, image]`，图片可直接随消息输入。DSH 没有 audio 输入模态，所以音频用 `deepsafe_transcribe_audio` 工具：传项目内 `.wav` 文件，内部以 OpenAI `input_audio` 发给 E2B 转写。E2B 的下载按钮会同时下载 mmproj。
 
 **安全边界**：本地子智能体只允许在 `workspace-write` 项目隔离区内工作。它（以 `deepsafe-ondevice` provider 运行即视为本地子智能体）创建时若宿主会话是 `danger-full-access`，会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主云端模型（当前预设）自带 bash 与文件工具，可以直接完成这类操作。
 

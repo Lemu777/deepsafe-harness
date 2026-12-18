@@ -68,7 +68,7 @@ test('插件入口元数据与组合包 apply：注册两个工具和全局护�
   const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'deepsafe-plugin-')))
   const { ctx, registered, guards, disposers } = makeFakeCtx(root)
   apply(ctx, { mode: 'local', network: true, gpu: 'auto' })
-  assert.deepEqual(registered.map((d) => d.name).sort(), ['consult_cloud', 'deepsafe_ondevice', 'deepsafe_sandbox', 'organize_files', 'scan_clutter'])
+  assert.deepEqual(registered.map((d) => d.name).sort(), ['consult_cloud', 'deepsafe_ondevice', 'deepsafe_sandbox', 'deepsafe_transcribe_audio', 'organize_files', 'scan_clutter'])
   assert.equal(guards.length, 2)
   assert.equal(deepSafeState.mode, 'local')
   assert.equal(deepSafeState.manager.network, true)

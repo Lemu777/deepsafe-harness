@@ -575,3 +575,14 @@ test('端云协作自动模型推荐：16GB -> e2b，24GB -> 4b，48GB -> 9b', (
   assert.equal(recommendOnDeviceModelId(48 * giB), '9b')
   assert.equal(recommendOnDeviceModelId(64 * giB), '9b')
 })
+
+test('端云协作多模态：mmproj 参数与 overlay 的 input [text, image]', () => {
+  const args = buildOnDeviceServerArgs({ modelPath: '/m.gguf', port: 1234, platform: 'darwin', mmprojPath: '/mm.gguf' })
+  assert.equal(args[args.indexOf('--mmproj') + 1], '/mm.gguf')
+  const y = buildOnDeviceOverlay(18756, {
+    models: [{ modelId: 'deepsafe-ondevice-e2b', name: 'X', contextSize: 131072, input: ['text', 'image'] }],
+    maxTokens: 8192,
+  })
+  assert.match(y, /input: \[text, image\]/)
+  assert.doesNotMatch(buildOnDeviceOverlay(18756), /input:/)
+})

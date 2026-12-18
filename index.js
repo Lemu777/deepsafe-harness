@@ -291,14 +291,19 @@ export function apply(ctx, config = {}) {
     }
     return await onDeviceState()
   }
+  async function downloadOnDeviceModel(modelKey) {
+    const mgr = onDeviceOf()
+    await mgr.downloadModelById(modelKey)
+    return await setOnDeviceModel(modelKey)
+  }
   void onDeviceState().then((state) => { if (state.enabled) setOnDeviceGuidance(true, state.providerModelId) }).catch(() => {})
   ctx.effect(() => () => setOnDeviceGuidance(false), 'deepsafe-harness: ondevice guidance')
   ctx.tools.register(defineTool({
     name: 'deepsafe_ondevice',
     host: 'independent',
-    description: '端云协作（本地小模型）开关与模型选择：action=status 查看状态；enable/disable 开关；action=model 配合 model=e2b|4b|9b 切换模型。开启后只是把当前模型加入 subagent 可选的 allowedModels，不会把默认子智能体切到本地。',
+    description: '端云协作（本地小模型）开关与模型选择：action=status 查看状态；enable/disable 开关；action=model 配合 model=e2b|4b|9b 切换模型；action=download 下载该模型（E2B 还会下载图像/音频多模态投影文件）。开启后只是把当前模型加入 subagent 可选的 allowedModels，不会把默认子智能体切到本地。',
     parameters: {
-      action: { type: 'string', required: true, enum: ['status', 'enable', 'disable', 'model'] },
+      action: { type: 'string', required: true, enum: ['status', 'enable', 'disable', 'model', 'download'] },
       model: { type: 'string', description: '端侧模型：e2b（16GB 推荐）/ 4b / 9b；仅在 action=model 时使用' },
     },
     output: { schema: OUTPUT_SCHEMA, render: renderSummary },
@@ -307,6 +312,9 @@ export function apply(ctx, config = {}) {
       if (args.action === 'model') {
         if (typeof args.model !== 'string') throw new Error('action=model 需要 model 参数：e2b / 4b / 9b')
         state = await setOnDeviceModel(args.model)
+      } else if (args.action === 'download') {
+        if (typeof args.model !== 'string') throw new Error('action=download 需要 model 参数：e2b / 4b / 9b')
+        state = await downloadOnDeviceModel(args.model)
       } else if (args.action === 'enable') state = await setOnDeviceEnabled(true)
       else if (args.action === 'disable') state = await setOnDeviceEnabled(false)
       else state = await onDeviceState()
@@ -315,6 +323,63 @@ export function apply(ctx, config = {}) {
         mode: state.enabled ? 'ondevice' : 'off',
         summary: `端云协作：${state.enabled ? '已开启' : '已关闭'}（模型 ${state.selectedModel ?? '?'} / ${state.providerModelId ?? '?'}，上下文 ${state.contextSize ?? '?'}，并发 ${state.maxParallel ?? '?'}；本地服务：${state.running ? '运行中' : '未运行'}；模型与运行时：${state.ready ? '就绪' : '未就绪'}）。`,
       }
+    },
+  }))
+  ctx.tools.register(defineTool({
+    name: 'deepsafe_transcribe_audio',
+    host: 'independent',
+    description: '用当前端云协作 E2B 多模态模型（mmproj 已加载）转写项目内的 WAV 音频，返回文本。仅在 E2B 被选中、多模态投影文件已安装且服务运行时可用。',
+    parameters: {
+      file_path: { type: 'string', required: true, description: '项目内相对路径的 .wav 音频文件' },
+      prompt: { type: 'string', description: '可选的转写指令' },
+    },
+    output: { schema: OUTPUT_SCHEMA, render: renderSummary },
+    async execute(args, exec) {
+      const mgr = onDeviceOf()
+      const st = await mgr.status()
+      if (st.selectedModel !== 'e2b' || st.mmprojInstalled !== true) {
+        throw new Error('音频转写需要端云协作模型为 E2B 且已下载多模态 mmproj（Settings → DeepSafe Harness → 端云协作 · 本地模型）')
+      }
+      if (st.running !== true) throw new Error('端云协作本地服务未运行：请先开启端云协作')
+      const root = workspaceRootOf(ctx, exec)
+      const input = typeof args.file_path === 'string' ? args.file_path : ''
+      if (input === '' || path.isAbsolute(input) || input.split(/[\\/]/).includes('..')) throw new Error('file_path 必须是项目内相对路径')
+      const target = path.resolve(root, input)
+      if (target !== root && !target.startsWith(root + path.sep)) throw new Error('file_path 必须在项目目录内')
+      if (path.extname(target).toLowerCase() !== '.wav') throw new Error('目前只支持 WAV 音频（.wav）')
+      let data
+      try { data = await fsp.readFile(target) } catch (err) { throw new Error('读取音频失败：' + String(err?.message ?? err)) }
+      if (data.length > 30 * 1024 * 1024) throw new Error('音频文件过大（上限 30MB）')
+      const prompt = typeof args.prompt === 'string' && args.prompt.trim() !== ''
+        ? args.prompt
+        : '请把这段音频里的语音转写成文字，只输出转写结果。'
+      const modelId = st.models.find((m) => m.selected === true)?.modelId || 'deepsafe-ondevice-e2b'
+      const response = await fetch(`http://127.0.0.1:${st.port}/v1/chat/completions`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer deepsafe-local' },
+        body: JSON.stringify({
+          model: modelId,
+          messages: [{
+            role: 'user',
+            content: [
+              { type: 'text', text: prompt },
+              { type: 'input_audio', input_audio: { data: data.toString('base64'), format: 'wav' } },
+            ],
+          }],
+          max_tokens: 2048,
+          temperature: 0.2,
+        }),
+      })
+      const payload = await response.json().catch(() => ({}))
+      if (!response.ok) throw new Error('端侧音频转写失败：' + (payload?.error?.message || ('HTTP ' + response.status)))
+      const text = payload?.choices?.[0]?.message?.content
+      const summary = typeof text === 'string'
+        ? text
+        : Array.isArray(text)
+          ? text.map((part) => part?.text ?? '').join('')
+          : ''
+      if (summary.trim() === '') throw new Error('端侧模型没有返回转写文本')
+      return { action: 'transcribe_audio', mode: 'ondevice-e2b-audio', summary: summary.trim() }
     },
   }))
   if (typeof ctx.inject === 'function') {
@@ -368,8 +433,9 @@ export function apply(ctx, config = {}) {
             let body = {}
             try { body = raw ? JSON.parse(raw) : {} } catch { reply(400, { error: 'invalid JSON' }); return }
             if (typeof body.enabled === 'boolean') { reply(200, await setOnDeviceEnabled(body.enabled)); return }
+            if (typeof body.downloadModel === 'string') { reply(200, await downloadOnDeviceModel(body.downloadModel)); return }
             if (typeof body.model === 'string') { reply(200, await setOnDeviceModel(body.model)); return }
-            reply(400, { error: 'expected {enabled: boolean} or {model: string}' })
+            reply(400, { error: 'expected {enabled: boolean}, {model: string} or {downloadModel: string}' })
           } catch (err) {
             reply(500, { error: String(err?.message ?? err) })
           }
