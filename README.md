@@ -89,9 +89,9 @@ DSH_HOME=... dsh web
 - **三个工具**：展示 `organize_files`、`scan_clutter`、`deepsafe_sandbox` 的用途，以及可以直接对助手说的示例。
 - **注意**：列出相对路径护栏、Docker 前置步骤与 SSH 会话语义。页面本身不执行命令、不改配置。
 
-模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 开关：显示开启/关闭，点击即可切换。它是独立叠加开关：开启会启动本地 `llama-server`，把当前选中的端侧模型加入 `subagentModelSelection.allowedModels`（volatile 字段，不设 `defaultModel`、不改 Agent 预设），并在系统提示里要求云端模型把**简单、不重要、容错率高**的小任务（分类、提关键词、格式转换、短摘要、简单翻译等）自动用 `subagent` 指定本地 provider/model 来节约 token；复杂、重要、需要准确的任务继续由云端模型处理；关闭会停止本地服务并移除本地路由与提示词。
+模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 选项：显示当前选中的本地模型或「关闭」。点击展开选项面板，只列出已下载好的本地模型，再加一个「关闭」选项。开启时会启动本地 `llama-server`，把当前选中的端侧模型加入 `subagentModelSelection.allowedModels`（不设 `defaultModel`、不改 Agent 预设），并在系统提示里要求云端模型把**简单、不重要、容错率高**的小任务自动用 `subagent` 指定本地 provider/model 来节约 token；复杂、重要、需要准确的任务继续由云端模型处理；关闭会停止本地服务并移除本地路由与提示词。
 
-端云协作不再作为 Agent 预设出现（overlay 只声明 provider，不注册 `ondevice` / `ondevice-worker` preset，也不覆盖 `agent-preset-registry` 的默认值）；开关在模型菜单，模型选择在 **Settings → DeepSafe Harness** 的「端云协作 · 本地模型」卡片（自动推荐 + 手动选择，未下载的模型会显示为不可选）。
+端云协作不再作为 Agent 预设出现（overlay 只声明 provider，不注册 `ondevice` / `ondevice-worker` preset，也不覆盖 `agent-preset-registry` 的默认值）；模型选项在模型菜单里（已下载模型 + 关闭），Settings → DeepSafe Harness 的「端云协作 · 本地模型」卡片还列出未下载的模型（可点击下载）与完整信息。
 
 ## 配置
 

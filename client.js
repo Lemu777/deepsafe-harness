@@ -153,6 +153,8 @@ window.__ModuleLoader__.load({
       ondeviceModelFailed: '切换端云协作模型失败：{error}',
       ondeviceDownload: '点击下载',
       ondeviceMultimodalOn: 'E2B 多模态已加载：图像 + 音频编码器投影文件已就绪',
+      ondeviceMenuHint: '选择要用的本地模型；把简单、不重要、容错率高的小任务交给它，或关闭端云协作。',
+      ondeviceNoInstalled: '还没有下载任何本地模型：请到 Settings → DeepSafe Harness 里下载。',
     })
     Object.assign(en, {
       toggleLabel: 'Edge–cloud collaboration',
@@ -171,6 +173,8 @@ window.__ModuleLoader__.load({
       ondeviceModelFailed: 'Could not switch the edge–cloud model: {error}',
       ondeviceDownload: 'click to download',
       ondeviceMultimodalOn: 'E2B multimodal loaded: image + audio encoder projector is ready',
+      ondeviceMenuHint: 'Choose a local model for simple, low-stakes tasks, or turn edge–cloud collaboration off.',
+      ondeviceNoInstalled: 'No local model has been downloaded yet. Download one in Settings → DeepSafe Harness.',
     })
 
     const MENU_CSS = [
@@ -179,61 +183,135 @@ window.__ModuleLoader__.load({
       '.dsafe-menu-toggle:focus-visible{outline:none;background:var(--dsw-alias-interactive-bg-hover)}',
       '.dsafe-menu-label{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
       '.dsafe-menu-state{flex:none;color:var(--dsw-alias-label-tertiary)}',
+      '.dsafe-menu-check{flex:none;width:14px;color:var(--dsw-alias-label-tertiary)}',
+      '.dsafe-ondevice-pane{display:flex;flex-direction:column;gap:2px;padding:4px 0;min-width:0}',
     ].join('')
 
     function OnDeviceToggle(props) {
       const t = typeof props.t === 'function' ? props.t : (key) => String(key)
-      const [state, setState] = React.useState({ phase: 'loading', enabled: false })
-      const [pending, setPending] = React.useState(false)
-      React.useEffect(() => {
+      const [state, setState] = React.useState({ phase: 'loading', data: null })
+      const load = React.useCallback(() => {
         let active = true
         fetch('/deepsafe/ondevice', { credentials: 'same-origin', headers: { accept: 'application/json' } })
           .then(async (response) => {
             if (!response.ok) throw new Error('HTTP ' + response.status)
             return await response.json()
           })
-          .then((data) => { if (active) setState({ phase: 'ready', enabled: data.enabled === true }) })
-          .catch(() => { if (active) setState({ phase: 'error', enabled: false }) })
+          .then((data) => { if (active) setState({ phase: 'ready', data }) })
+          .catch(() => { if (active) setState({ phase: 'error', data: null }) })
         return () => { active = false }
       }, [])
-      const toggle = React.useCallback(() => {
-        if (pending) return
-        setPending(true)
-        fetch('/deepsafe/ondevice', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ enabled: !state.enabled }),
-        })
-          .then(async (response) => {
-            const data = await response.json().catch(() => ({}))
-            if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status))
-            setState({ phase: 'ready', enabled: data.enabled === true })
-            if (props.dismiss) props.dismiss()
-          })
-          .catch((error) => {
-            if (props.reportFailure) props.reportFailure(t('toggleFailed', { error: String((error && error.message) || error) }))
-          })
-          .finally(() => setPending(false))
-      }, [pending, state.enabled])
-      const value = pending
-        ? t('toggleBusy')
-        : state.phase === 'error'
-          ? t('toggleUnavailable')
-          : (state.enabled ? t('toggleOn') : t('toggleOff'))
+      React.useEffect(() => load(), [load])
+      function open() {
+        load()
+        if (props.openPane) props.openPane({ key: 'deepsafe-ondevice', title: t('toggleLabel') })
+      }
+      let value = t('toggleUnavailable')
+      if (state.phase === 'loading') value = '…'
+      else if (state.data) {
+        if (state.data.enabled === true) {
+          const selected = Array.isArray(state.data.models) ? state.data.models.find((m) => m.selected === true) : null
+          value = selected ? selected.id.toUpperCase() : t('toggleOn')
+        } else value = t('toggleOff')
+      }
       return h(React.Fragment, null,
         h('style', null, MENU_CSS),
         h('button', {
           type: 'button',
           role: 'menuitem',
           className: 'dsafe-menu-toggle',
-          'data-deepsafe-ondevice': state.enabled ? 'on' : 'off',
+          'data-deepsafe-ondevice': state.data && state.data.enabled ? 'on' : 'off',
+          'data-model-menu-pane': 'deepsafe-ondevice',
           'aria-label': t('toggleLabel') + '：' + value,
-          disabled: props.locked === true || pending || state.phase === 'loading',
-          onClick: toggle,
+          disabled: props.locked === true || state.phase === 'loading',
+          onClick: open,
         },
           h('span', { className: 'dsafe-menu-label' }, t('toggleLabel')),
-          h('span', { className: 'dsafe-menu-state' }, value)))
+          h('span', { className: 'dsafe-menu-state' }, value),
+          h('span', { className: 'dsafe-menu-state', 'aria-hidden': 'true' }, '›')))
+    }
+
+    function OnDevicePane(props) {
+      const t = typeof props.t === 'function' ? props.t : (key) => String(key)
+      const [state, setState] = React.useState({ phase: 'loading', data: null, error: null, pending: null })
+      React.useEffect(() => {
+        let active = true
+        fetch('/deepsafe/ondevice', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+          .then(async (response) => { if (!response.ok) throw new Error('HTTP ' + response.status); return await response.json() })
+          .then((data) => { if (active) setState({ phase: 'ready', data, error: null, pending: null }) })
+          .catch((error) => { if (active) setState({ phase: 'error', data: null, error: String((error && error.message) || error), pending: null }) })
+        return () => { active = false }
+      }, [])
+      async function post(payload) {
+        const response = await fetch('/deepsafe/ondevice', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(payload),
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status))
+        return data
+      }
+      function choose(model) {
+        if (state.pending !== null) return
+        setState((prev) => ({ ...prev, pending: model.id, error: null }))
+        Promise.resolve()
+          .then(async () => {
+            let data = await post({ model: model.id })
+            if (data.enabled !== true) data = await post({ enabled: true })
+            setState({ phase: 'ready', data, error: null, pending: null })
+            if (props.dismiss) props.dismiss()
+          })
+          .catch((error) => {
+            setState((prev) => ({ ...prev, pending: null, error: String((error && error.message) || error) }))
+          })
+      }
+      function turnOff() {
+        if (state.pending !== null) return
+        setState((prev) => ({ ...prev, pending: 'off', error: null }))
+        post({ enabled: false })
+          .then((data) => {
+            setState({ phase: 'ready', data, error: null, pending: null })
+            if (props.dismiss) props.dismiss()
+          })
+          .catch((error) => {
+            setState((prev) => ({ ...prev, pending: null, error: String((error && error.message) || error) }))
+          })
+      }
+      if (state.data === null) {
+        return h('div', { className: 'dsafe-ondevice-pane' },
+          h('p', { className: 'dsafe-muted' }, state.phase === 'error' ? t('toggleFailed', { error: state.error || '' }) : '…'))
+      }
+      const data = state.data
+      const installed = Array.isArray(data.models) ? data.models.filter((m) => m.installed === true) : []
+      const active = data.enabled === true
+      return h('div', { className: 'dsafe-ondevice-pane' },
+        h('p', { className: 'dsafe-muted dsafe-small' }, t('ondeviceMenuHint')),
+        installed.length === 0
+          ? h('p', { className: 'dsafe-muted dsafe-small' }, t('ondeviceNoInstalled'))
+          : null,
+        installed.map((m) => h('button', {
+          key: m.id, type: 'button', role: 'menuitemradio',
+          'aria-checked': active && m.selected === true,
+          className: 'dsafe-menu-toggle',
+          disabled: props.locked === true || state.pending !== null,
+          onClick: () => choose(m),
+        },
+          h('span', { className: 'dsafe-menu-check', 'aria-hidden': 'true' }, active && m.selected === true ? '●' : '○'),
+          h('span', { className: 'dsafe-menu-label' }, m.label),
+          h('span', { className: 'dsafe-menu-state' }, t('ondeviceContext', { n: m.contextSize })))),
+        h('button', {
+          key: '__off', type: 'button', role: 'menuitemradio',
+          'aria-checked': !active,
+          className: 'dsafe-menu-toggle',
+          disabled: props.locked === true || state.pending !== null,
+          onClick: turnOff,
+        },
+          h('span', { className: 'dsafe-menu-check', 'aria-hidden': 'true' }, !active ? '●' : '○'),
+          h('span', { className: 'dsafe-menu-label' }, t('toggleOff'))),
+        state.error !== null
+          ? h('p', { className: 'dsafe-error' }, t('toggleFailed', { error: state.error }))
+          : null)
     }
 
     function OnDeviceModelPicker(props) {
@@ -498,6 +576,11 @@ window.__ModuleLoader__.load({
           label: () => t('toggleLabel'),
           locale: NS,
         }, OnDeviceToggle))
+        ctx.slots.inject('conversation.input.model.pane', () => ctx.slots.register({
+          name: 'conversation.input.model.pane',
+          key: 'deepsafe-ondevice',
+          locale: NS,
+        }, OnDevicePane))
         // 端云协作/端云协作子智能体是内部 preset，只由上面的模型菜单开关控制；
         // 不把它们暴露在「Agent 预设」选择器里（那里不是开关该出现的位置）。
         if (typeof ctx.inject === 'function') {

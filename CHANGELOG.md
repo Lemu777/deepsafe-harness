@@ -9,6 +9,7 @@ All notable changes to DeepSafe Harness are recorded here.
 - **端云协作多模型**：新增 MiraAgent v1.0.0 的 `Mira-E2B-v2`、`Mira-4B`、`Mira-9B`（Q4_K_M）模型目录，含大小、分卷 MD5、整文件 MD5 与各自上下文上限（E2B 131072，4B/9B 262144）。
 - **按内存自动选模型**：`≥48GB → 9B`、`≥24GB → 4B`、其余 `→ E2B`（16GB 自动选 E2B）。Settings → DeepSafe Harness 的「端云协作 · 本地模型」卡片可手动切换；未下载的模型可点击下载。另可用 `deepsafe_ondevice action=model|download model=e2b|4b|9b`。
 - **E2B 多模态**：加载官方 `ggml-org/gemma-4-E2B-it-GGUF` 的多模态投影文件 `mmproj-gemma-4-E2B-it-Q8_0.gguf`（557 MB，sha256 校验，保存为 `models/mmproj-gemma-4-e2b-Q8_0.gguf`）。`llama-server --mmproj` 加载后同时具备 vision + audio 编码器；overlay 为 E2B 声明 `input: [text, image]`，图片可直接随 chat 消息输入。
+- **模型菜单里的模型选项**：端云协作的「开启/关闭」按钮改为模型选项面板，只列出已下载的本地模型（带上下文长度与单选标记）外加一个「关闭」选项；选模型会自动开启并重启本地服务。
 - **音频转写工具 `deepsafe_transcribe_audio`**：传入项目内 `.wav` 路径，用 E2B 的 `input_audio` 接口转写（DSH 的模型输入模态没有 audio，故用工具暴露音频能力）。
 - **动态上下文长度**：按「总内存 − 模型大小 − 系统预留」与每 token KV 字节数，为每个模型算出尽可能大的上下文并封顶在 GGUF `context_length`；16GB 本机：E2B→131072、4B→106496、9B→81920。`DEEPSAFE_ONDEVICE_CONTEXT_SIZE` 可覆盖，`status`/`run.json` 会返回。
 - 关闭 Qwen thinking（`--chat-template-kwargs {"enable_thinking":false}`），避免长输出时 8192 个 token 全被 reasoning 循环吃掉。
