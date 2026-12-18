@@ -2,6 +2,16 @@
 
 All notable changes to DeepSafe Harness are recorded here.
 
+## [0.8.0] - 2026-12-18
+
+### Added
+
+- **人味改写（Humanizer 12B）**：模型菜单里端云协作下方新增独立的「人味改写」开启/关闭项；开启后最终提交的文本类成果（尤其是论文、文章）必须经 `deepsafe_humanize` 工具改写后再提交。
+- `deepsafe_humanize` 工具：接受 `text` 或项目内 `file_path`，按官方 prompt format（指纹 `cc51d66b4c593fbe`）调用 Humanizer 12B；自动按段落切块并保留代码围栏，8192 上下文、单并发、官方采样参数。
+- Humanizer 量化目录：IQ2_XS-QAT / Q3-QAT / Q4_K_M / Q6_K / Q8_0 / bf16，含字节数、sha256、所需内存；按总内存自动选择（16GB→Q6_K，32GB→Q8_0），也可在设置页手动选择。
+- Settings → DeepSafe Harness 新增「人味改写 · Humanizer 12B」卡片：完整量化列表、大小、内存要求、推荐项、下载按钮；模型默认不下载，下载后才能在模型菜单开启。
+- Humanizer 独立目录 `<appDir>/on-device/humanizer/`（models / logs / state.json / run.json / tmp），复用现有 llama.cpp 运行时；新增 `/deepsafe/humanizer` GET/POST 接口。
+
 ## [0.7.0] - 2026-12-18
 
 ### Added

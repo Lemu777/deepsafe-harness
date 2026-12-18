@@ -40,6 +40,7 @@ import { defaultScanRoots, scanClutter, summarizeClutter, writeScanReport } from
 import { deepSafeState } from './lib/state.js'
 import { snapshotStatus } from './lib/status.js'
 import { OnDeviceManager, ONDEVICE_PROVIDER } from './lib/ondevice.js'
+import { HumanizerManager } from './lib/humanizer.js'
 import { apply as applyConsult } from './consult.js'
 
 export const name = 'deepsafe-harness'
@@ -170,6 +171,11 @@ export function apply(ctx, config = {}) {
     if (onDeviceManager === null) onDeviceManager = new OnDeviceManager({ appDir: resolveAppDir(process.env) })
     return onDeviceManager
   }
+  let humanizerManager = null
+  const humanizerOf = () => {
+    if (humanizerManager === null) humanizerManager = new HumanizerManager({ appDir: resolveAppDir(process.env) })
+    return humanizerManager
+  }
   const onDeviceProfilePatchPath = () => {
     const dir = typeof process.env.DSH_PROFILE_DIR === 'string' && process.env.DSH_PROFILE_DIR.trim() !== ''
       ? process.env.DSH_PROFILE_DIR
@@ -298,6 +304,78 @@ export function apply(ctx, config = {}) {
   }
   void onDeviceState().then((state) => { if (state.enabled) setOnDeviceGuidance(true, state.providerModelId) }).catch(() => {})
   ctx.effect(() => () => setOnDeviceGuidance(false), 'deepsafe-harness: ondevice guidance')
+  let humanizerGuidanceDispose = null
+  const HUMANIZER_GUIDANCE = '人味改写已开启（DeepSafe Humanizer）。在最终提交给用户的任何文本类成果（尤其是论文、文章、报告、邮件、长总结）之前，必须先调用 deepsafe_humanize 工具把全文改写一遍，并只把工具返回的改写文本作为最终答案提交；数字、单位、日期、名称、引文必须原样保留。代码块、命令、路径、纯数据和工具参数不要改写。该开关与端云协作等其它选项独立并存。'
+  function setHumanizerGuidance(active) {
+    if (active) {
+      if (humanizerGuidanceDispose !== null) return
+      try {
+        const prompts = serviceOf(ctx, 'systemPrompt')
+        if (prompts !== undefined && typeof prompts.section === 'function') {
+          humanizerGuidanceDispose = prompts.section({
+            name: 'deepsafe:humanizer-rewrite',
+            order: 901,
+            text: HUMANIZER_GUIDANCE,
+          })
+        }
+      } catch {}
+    } else if (humanizerGuidanceDispose !== null) {
+      try { humanizerGuidanceDispose() } catch {}
+      humanizerGuidanceDispose = null
+    }
+  }
+  async function setHumanizerEnabled(enabled) {
+    const hm = humanizerOf()
+    if (enabled) {
+      await hm.enable()
+      setHumanizerGuidance(true)
+    } else {
+      await hm.disable()
+      setHumanizerGuidance(false)
+    }
+    return await hm.status()
+  }
+  async function downloadHumanizerModel(id) {
+    const hm = humanizerOf()
+    await hm.downloadQuant(id)
+    return await hm.status()
+  }
+  async function setHumanizerQuant(id) {
+    const hm = humanizerOf()
+    await hm.setQuant(id)
+    return await hm.status()
+  }
+  void humanizerOf().status().then((state) => { if (state.enabled) setHumanizerGuidance(true) }).catch(() => {})
+  ctx.effect(() => () => setHumanizerGuidance(false), 'deepsafe-harness: humanizer guidance')
+  ctx.tools.register(defineTool({
+    name: 'deepsafe_humanize',
+    host: 'independent',
+    description: '人味改写（Humanizer 12B）：把最终要提交的文本（text）或项目内文本文件（file_path）改写成更像人写的中文/英文，同时保留数字、单位、日期、名称与引用。开启「人味改写」后，所有最终文本类成果都要先调用它，并提交它返回的文本。',
+    parameters: {
+      text: { type: 'string', description: '要改写的文本（与 file_path 二选一）' },
+      file_path: { type: 'string', description: '项目内相对路径的文本文件（与 text 二选一）' },
+    },
+    output: { schema: OUTPUT_SCHEMA, render: renderSummary },
+    async execute(args, exec) {
+      const hm = humanizerOf()
+      const st = await hm.status()
+      if (st.enabled !== true) throw new Error('人味改写未开启：请先在模型菜单开启「人味改写」')
+      if (st.installed !== true) throw new Error('人味改写模型尚未下载：请到 Settings → DeepSafe Harness → 人味改写 里下载')
+      let text = typeof args.text === 'string' ? args.text : ''
+      if (text.trim() === '' && typeof args.file_path === 'string' && args.file_path !== '') {
+        const root = workspaceRootOf(ctx, exec)
+        const input = args.file_path
+        if (path.isAbsolute(input) || input.split(/[\\/]/).includes('..')) throw new Error('file_path 必须是项目内相对路径')
+        const target = path.resolve(root, input)
+        if (target !== root && !target.startsWith(root + path.sep)) throw new Error('file_path 必须在项目目录内')
+        try { text = await fsp.readFile(target, 'utf8') } catch (err) { throw new Error('读取文本文件失败：' + String(err?.message ?? err)) }
+      }
+      if (text.trim() === '') throw new Error('需要 text 或 file_path')
+      if (text.length > 200000) throw new Error('文本过长（上限 200000 字符）')
+      const out = await hm.humanize(text)
+      return { action: 'humanize', mode: `humanizer-${st.quantId}`, summary: out }
+    },
+  }))
   ctx.tools.register(defineTool({
     name: 'deepsafe_ondevice',
     host: 'independent',
@@ -442,6 +520,40 @@ export function apply(ctx, config = {}) {
         },
       })
       scope.effect(() => disposeOnDevice, 'deepsafe-harness: ondevice route')
+      const disposeHumanizer = scope.webServer.register({
+        kind: 'exact',
+        path: '/deepsafe/humanizer',
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            const body = JSON.stringify(payload)
+            res.writeHead(status, {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+              'content-length': Buffer.byteLength(body),
+              'x-content-type-options': 'nosniff',
+            })
+            res.end(body)
+          }
+          try {
+            if (req.method === 'GET') { reply(200, await humanizerOf().status()); return }
+            if (req.method !== 'POST') { reply(405, { error: 'method not allowed' }); return }
+            let raw = ''
+            for await (const chunk of req) {
+              raw += chunk
+              if (raw.length > 65536) throw new Error('request body too large')
+            }
+            let body = {}
+            try { body = raw ? JSON.parse(raw) : {} } catch { reply(400, { error: 'invalid JSON' }); return }
+            if (typeof body.enabled === 'boolean') { reply(200, await setHumanizerEnabled(body.enabled)); return }
+            if (typeof body.downloadQuant === 'string') { reply(200, await downloadHumanizerModel(body.downloadQuant)); return }
+            if (typeof body.quant === 'string') { reply(200, await setHumanizerQuant(body.quant)); return }
+            reply(400, { error: 'expected {enabled: boolean}, {quant: string} or {downloadQuant: string}' })
+          } catch (err) {
+            reply(500, { error: String(err?.message ?? err) })
+          }
+        },
+      })
+      scope.effect(() => disposeHumanizer, 'deepsafe-harness: humanizer route')
     })
   }
 

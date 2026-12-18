@@ -155,6 +155,15 @@ window.__ModuleLoader__.load({
       ondeviceMultimodalOn: 'E2B 多模态已加载：图像 + 音频编码器投影文件已就绪',
       ondeviceMenuHint: '选择要用的本地模型；把简单、不重要、容错率高的小任务交给它，或关闭端云协作。',
       ondeviceNoInstalled: '还没有下载任何本地模型：请到 Settings → DeepSafe Harness 里下载。',
+      humanizerLabel: '人味改写',
+      humanizerHint: '开启后，所有最终文本类成果（尤其是论文、文章）都会先经 Humanizer 12B 改写再提交。',
+      humanizerTitle: '人味改写 · Humanizer 12B',
+      humanizerModelHint: '按本机内存自动推荐最大的可用量化；模型默认不下载，下载好之后就能在模型菜单里开启「人味改写」。',
+      humanizerAuto: '根据 {gb} GB 内存自动推荐：{quant}',
+      humanizerMemory: '需 ≥{gb} GB 内存',
+      humanizerSize: '{gb} GB',
+      humanizerNotDownloaded: '未下载 · 点击下载',
+      humanizerToggleFailed: '人味改写切换失败：{error}',
     })
     Object.assign(en, {
       toggleLabel: 'Edge–cloud collaboration',
@@ -175,6 +184,15 @@ window.__ModuleLoader__.load({
       ondeviceMultimodalOn: 'E2B multimodal loaded: image + audio encoder projector is ready',
       ondeviceMenuHint: 'Choose a local model for simple, low-stakes tasks, or turn edge–cloud collaboration off.',
       ondeviceNoInstalled: 'No local model has been downloaded yet. Download one in Settings → DeepSafe Harness.',
+      humanizerLabel: 'Humanize',
+      humanizerHint: 'When on, final text deliverables (especially papers and articles) are rewritten by Humanizer 12B before submission.',
+      humanizerTitle: 'Humanize · Humanizer 12B',
+      humanizerModelHint: 'The largest quantization that fits this machine is recommended from RAM. Models are not downloaded by default; download one here, then enable Humanize in the model menu.',
+      humanizerAuto: 'Auto-recommended for {gb} GB RAM: {quant}',
+      humanizerMemory: 'needs ≥{gb} GB RAM',
+      humanizerSize: '{gb} GB',
+      humanizerNotDownloaded: 'not downloaded · click to download',
+      humanizerToggleFailed: 'Could not toggle Humanize: {error}',
     })
 
     const MENU_CSS = [
@@ -312,6 +330,108 @@ window.__ModuleLoader__.load({
         state.error !== null
           ? h('p', { className: 'dsafe-error' }, t('toggleFailed', { error: state.error }))
           : null)
+    }
+
+    function HumanizerToggle(props) {
+      const t = typeof props.t === 'function' ? props.t : (key) => String(key)
+      const [state, setState] = React.useState({ phase: 'loading', enabled: false, quantId: null })
+      const [pending, setPending] = React.useState(false)
+      React.useEffect(() => {
+        let active = true
+        fetch('/deepsafe/humanizer', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+          .then(async (response) => { if (!response.ok) throw new Error('HTTP ' + response.status); return await response.json() })
+          .then((data) => { if (active) setState({ phase: 'ready', enabled: data.enabled === true, quantId: data.quantId ?? null }) })
+          .catch(() => { if (active) setState({ phase: 'error', enabled: false, quantId: null }) })
+        return () => { active = false }
+      }, [])
+      function toggle() {
+        if (pending) return
+        setPending(true)
+        fetch('/deepsafe/humanizer', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ enabled: !state.enabled }),
+        })
+          .then(async (response) => {
+            const data = await response.json().catch(() => ({}))
+            if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status))
+            setState({ phase: 'ready', enabled: data.enabled === true, quantId: data.quantId ?? null })
+            if (props.dismiss) props.dismiss()
+          })
+          .catch((error) => {
+            if (props.reportFailure) props.reportFailure(t('humanizerToggleFailed', { error: String((error && error.message) || error) }))
+          })
+          .finally(() => setPending(false))
+      }
+      const value = pending
+        ? t('toggleBusy')
+        : state.phase === 'error'
+          ? t('toggleUnavailable')
+          : (state.enabled ? t('toggleOn') : t('toggleOff'))
+      return h(React.Fragment, null,
+        h('style', null, MENU_CSS),
+        h('button', {
+          type: 'button', role: 'menuitem', className: 'dsafe-menu-toggle',
+          'aria-label': t('humanizerLabel') + '：' + value,
+          disabled: props.locked === true || pending || state.phase === 'loading',
+          onClick: toggle,
+        },
+          h('span', { className: 'dsafe-menu-label' }, t('humanizerLabel')),
+          h('span', { className: 'dsafe-menu-state' }, value)))
+    }
+
+    function HumanizerPicker(props) {
+      const t = props.t
+      const [state, setState] = React.useState({ phase: 'loading', data: null, error: null, pending: null })
+      React.useEffect(() => {
+        let active = true
+        fetch('/deepsafe/humanizer', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+          .then(async (response) => { if (!response.ok) throw new Error('HTTP ' + response.status); return await response.json() })
+          .then((data) => { if (active) setState({ phase: 'ready', data, error: null, pending: null }) })
+          .catch((error) => { if (active) setState({ phase: 'error', data: null, error: String((error && error.message) || error), pending: null }) })
+        return () => { active = false }
+      }, [])
+      function choose(q) {
+        if (state.pending !== null) return
+        setState((prev) => ({ ...prev, pending: q.id, error: null }))
+        fetch('/deepsafe/humanizer', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(q.installed === true ? { quant: q.id } : { downloadQuant: q.id }),
+        })
+          .then(async (response) => {
+            const data = await response.json().catch(() => ({}))
+            if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status))
+            setState({ phase: 'ready', data, error: null, pending: null })
+          })
+          .catch((error) => {
+            setState((prev) => ({ ...prev, pending: null, error: String((error && error.message) || error) }))
+          })
+      }
+      if (state.data === null) {
+        return h('section', { className: 'dsafe-card' },
+          h('h3', null, t('humanizerTitle')),
+          h('p', { className: 'dsafe-muted' }, state.phase === 'error' ? state.error : t('loading')))
+      }
+      const data = state.data
+      return h('section', { className: 'dsafe-card' },
+        h('h3', null, t('humanizerTitle')),
+        h('p', { className: 'dsafe-muted dsafe-small' }, t('humanizerHint')),
+        h('p', { className: 'dsafe-muted dsafe-small' }, t('humanizerModelHint')),
+        h('p', { className: 'dsafe-muted dsafe-small' }, t('humanizerAuto', { gb: data.totalMemGiB, quant: data.recommendedQuant })),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
+          (data.quants || []).map((q) => h('button', {
+            key: q.id, type: 'button', className: 'dsafe-btn',
+            disabled: state.pending !== null || q.selected === true,
+            onClick: () => choose(q),
+          },
+            q.label
+            + (q.selected === true ? ' · ' + t('ondeviceInUse') : '')
+            + (q.recommended === true ? ' · ' + t('ondeviceRecommended') : '')
+            + ' · ' + t('humanizerSize', { gb: (q.bytes / 1024 ** 3).toFixed(1) })
+            + ' · ' + t('humanizerMemory', { gb: q.minMemoryGiB })
+            + (q.installed === true ? '' : ' · ' + t('humanizerNotDownloaded'))))),
+        state.error !== null ? h('p', { className: 'dsafe-error' }, state.error) : null)
     }
 
     function OnDeviceModelPicker(props) {
@@ -536,6 +656,7 @@ window.__ModuleLoader__.load({
           phase === 'error' && data !== null ? h('p', { className: 'dsafe-error' }, t('staleData')) : null,
           statusBody),
         h(OnDeviceModelPicker, { t }),
+        h(HumanizerPicker, { t }),
         h('section', null,
           h('h3', null, t('toolsTitle')),
           h('p', { className: 'dsafe-muted', style: { marginBottom: '10px' } }, t('toolsHint')),
@@ -581,6 +702,13 @@ window.__ModuleLoader__.load({
           key: 'deepsafe-ondevice',
           locale: NS,
         }, OnDevicePane))
+        ctx.slots.inject('conversation.input.model.options', () => ctx.slots.register({
+          name: 'conversation.input.model.options',
+          id: 'deepsafe-humanizer',
+          order: 41,
+          label: () => t('humanizerLabel'),
+          locale: NS,
+        }, HumanizerToggle))
         // 端云协作/端云协作子智能体是内部 preset，只由上面的模型菜单开关控制；
         // 不把它们暴露在「Agent 预设」选择器里（那里不是开关该出现的位置）。
         if (typeof ctx.inject === 'function') {

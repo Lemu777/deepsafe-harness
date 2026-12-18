@@ -127,6 +127,8 @@ DSH_HOME=... dsh web
 
 **E2B 多模态**：E2B 的 MiraAgent GGUF 是文本权重，另配官方 `ggml-org/gemma-4-E2B-it-GGUF` 的 `mmproj-gemma-4-E2B-it-Q8_0.gguf`（557 MB，sha256 校验，存为 `models/mmproj-gemma-4-e2b-Q8_0.gguf`）。`llama-server --mmproj` 加载后同时具备 vision/audio 编码器（`/props` 的 `modalities`：vision、video、audio）；overlay 给 E2B 声明 `input: [text, image]`，图片可直接随消息输入。DSH 没有 audio 输入模态，所以音频用 `deepsafe_transcribe_audio` 工具：传项目内 `.wav` 文件，内部以 OpenAI `input_audio` 发给 E2B 转写。E2B 的下载按钮会同时下载 mmproj。
 
+**人味改写（Humanizer 12B，可选）**：模型菜单里端云协作下面另有「人味改写」开关；开启后，最终提交给用户的文本类成果（尤其是论文、文章、报告、邮件）会先经 `deepsafe_humanize` 工具改写再提交，`deepsafe_humanize` 也接受项目内文本文件路径。该开关独立于端云协作、模型选择和 Agent 预设，可同时开启。模型来自 Hugging Face `jialinyyzz/humanizer`（Apache-2.0，Gemma 4 12B 微调，中英文）；**默认不下载**，到 Settings → DeepSafe Harness 的「人味改写 · Humanizer 12B」卡片下载。量化按本机内存自动测量：8GB→IQ2_XS-QAT、12→Q3-QAT、14→Q4_K_M、16→Q6_K、32→Q8_0、48GB+→bf16（也可手动改选）。文件在 `<appDir>/on-device/humanizer/models/`，日志与状态在同目录，运行时复用 `on-device/runtime/llama-server`；上下文 8192、单并发，采样参数照官方推荐（temperature 1.0 / top_p 0.95 / top_k 0 / min_p 0）。
+
 **安全边界**：本地子智能体只允许在 `workspace-write` 项目隔离区内工作。它（以 `deepsafe-ondevice` provider 运行即视为本地子智能体）创建时若宿主会话是 `danger-full-access`，会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主云端模型（当前预设）自带 bash 与文件工具，可以直接完成这类操作。
 
 ## 工具
