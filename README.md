@@ -91,6 +91,8 @@ DSH_HOME=... dsh web
 
 模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 选项：显示当前选中的本地模型或「关闭」。点击展开选项面板，只列出已下载好的本地模型，再加一个「关闭」选项。开启时会启动本地 `llama-server`，把当前选中的端侧模型加入 `subagentModelSelection.allowedModels`（不设 `defaultModel`、不改 Agent 预设），并在系统提示里要求云端模型把**简单、不重要、容错率高**的小任务自动用 `subagent` 指定本地 provider/model 来节约 token；复杂、重要、需要准确的任务继续由云端模型处理；关闭会停止本地服务并移除本地路由与提示词。
 
+**会话清理**：左侧会话列表右键 → 「删除会话及新建文件」。先弹出确认并列出本会话新建的文件（最多显示 8 个），确认后删除该会话的存储记录、工作区归属与投影缓存，并删除本会话**新建**的文件（由 `workspaceChanges` 的 before/after 判定；只删新建文件，不动原本就存在、被修改过的旧文件）。也有 `deepsafe_session_cleanup` 工具（action=preview|delete）与 `POST /deepsafe/session-cleanup` 接口。
+
 端云协作不再作为 Agent 预设出现（overlay 只声明 provider，不注册 `ondevice` / `ondevice-worker` preset，也不覆盖 `agent-preset-registry` 的默认值）；模型选项在模型菜单里（已下载模型 + 关闭），Settings → DeepSafe Harness 的「端云协作 · 本地模型」卡片还列出未下载的模型（可点击下载）与完整信息。
 
 ## 配置

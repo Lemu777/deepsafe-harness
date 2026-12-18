@@ -15,6 +15,7 @@
 import os from 'node:os'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import zlib from 'node:zlib'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { appPaths, resolveAppDir } from './lib/appdirs.js'
@@ -41,6 +42,7 @@ import { deepSafeState } from './lib/state.js'
 import { snapshotStatus } from './lib/status.js'
 import { OnDeviceManager, ONDEVICE_PROVIDER } from './lib/ondevice.js'
 import { HumanizerManager } from './lib/humanizer.js'
+import { collectDeliverablePaths, collectFallbackWritePaths, normalizeFileCandidates } from './lib/session-files.js'
 import { apply as applyConsult } from './consult.js'
 
 export const name = 'deepsafe-harness'
@@ -460,6 +462,175 @@ export function apply(ctx, config = {}) {
       return { action: 'transcribe_audio', mode: 'ondevice-e2b-audio', summary: summary.trim() }
     },
   }))
+  // ── 右键「删除会话及生成文件」 ───────────────────────────────────────────────
+  const SESSION_CLEANUP_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
+  const isCleanupSessionId = (value) => typeof value === 'string' && SESSION_CLEANUP_ID_RE.test(value)
+
+  function dshHomeRoots() {
+    return [...new Set([path.resolve(dshHome(process.env)), path.resolve(path.join(os.homedir(), '.dsh'))])]
+  }
+
+  async function sessionDirForCleanup(sessionId) {
+    for (const home of dshHomeRoots()) {
+      const root = path.join(home, 'sessions')
+      let buckets = []
+      try { buckets = await fsp.readdir(root, { withFileTypes: true }) } catch { continue }
+      for (const bucket of buckets) {
+        if (!bucket.isDirectory()) continue
+        const dir = path.join(root, bucket.name, sessionId)
+        try { if ((await fsp.stat(dir)).isDirectory()) return dir } catch {}
+      }
+    }
+    return null
+  }
+
+  async function readSessionEventsForCleanup(sessionId) {
+    const sessions = serviceOf(ctx, 'sessions')
+    const live = sessions !== undefined && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined
+    if (live !== undefined) {
+      try {
+        if (typeof live.readEvents === 'function') return await live.readEvents()
+        if (typeof live.snapshotEvents === 'function') return live.snapshotEvents()
+      } catch {}
+    }
+    const dir = await sessionDirForCleanup(sessionId)
+    if (dir === null) return []
+    let names = []
+    try { names = await fsp.readdir(dir) } catch { return [] }
+    const log = names.find((n) => /^session\..*\.jsonl\.zstd$/.test(n)) ?? names.find((n) => n.endsWith('.jsonl.zstd'))
+    if (log === undefined) return []
+    try {
+      const raw = zlib.zstdDecompressSync(await fsp.readFile(path.join(dir, log))).toString('utf8')
+      const events = []
+      for (const line of raw.split('\n')) {
+        if (line.trim() === '') continue
+        try { events.push(JSON.parse(line)) } catch {}
+      }
+      return events
+    } catch { return [] }
+  }
+
+  function sessionCwdFromCleanupEvents(events) {
+    const meta = events.find((e) => e !== null && typeof e === 'object' && e.type === 'session')
+    if (meta !== undefined && typeof meta.cwd === 'string' && meta.cwd !== '') return meta.cwd
+    return null
+  }
+
+  /** 找本会话新建的文件：优先 workspaceChanges 的 before/after，退而用工具调用参数。 */
+  async function collectSessionNewFiles(sessionId) {
+    const events = await readSessionEventsForCleanup(sessionId)
+    const candidates = new Set(collectDeliverablePaths(events))
+    const changes = serviceOf(ctx, 'workspaceChanges')
+    const sessions = serviceOf(ctx, 'sessions')
+    const live = sessions !== undefined && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined
+    let usedSummary = false
+    if (changes !== undefined && typeof changes.summary === 'function' && live !== undefined) {
+      for (const e of events) {
+        if (e?.type !== 'workspace/changes') continue
+        let sum = null
+        try { sum = changes.summary(sessionId, e.seq) } catch {}
+        if (sum === null || sum === undefined || !Array.isArray(sum.files)) continue
+        usedSummary = true
+        for (let i = 0; i < sum.files.length; i += 1) {
+          let d = null
+          try { d = await changes.diff(sessionId, e.seq, i, new AbortController().signal) } catch { continue }
+          if (d === null || d === undefined || d.kind !== 'text') continue
+          if (d.before === false && d.after === true) {
+            const f = sum.files[i]
+            if (f !== null && typeof f === 'object' && typeof f.path === 'string') {
+              candidates.add(path.isAbsolute(f.path) ? f.path : path.resolve(sum.cwd || '', f.path))
+            }
+          }
+        }
+      }
+    }
+    if (!usedSummary) {
+      const cwd = sessionCwdFromCleanupEvents(events)
+      for (const p of collectFallbackWritePaths(events, cwd)) candidates.add(p)
+    }
+    let files = await normalizeFileCandidates([...candidates], (p) => fsp.stat(p))
+    const protectedRoots = dshHomeRoots().flatMap((home) => [path.join(home, 'sessions'), path.join(home, 'storages')])
+    files = files.filter((p) => !protectedRoots.some((r) => p === r || p.startsWith(r + path.sep)))
+    files.sort()
+    return files
+  }
+
+  async function forgetSessionInWorkspace(sessionId) {
+    const registry = serviceOf(ctx, 'workspaceRegistry')
+    if (registry === undefined) return
+    try {
+      if (Array.isArray(registry.archivedSessionIds) && registry.archivedSessionIds.includes(sessionId)) {
+        await registry.unarchiveSession(sessionId)
+      }
+    } catch {}
+    try {
+      if (Array.isArray(registry.pinnedSessionIds) && registry.pinnedSessionIds.includes(sessionId)) {
+        await registry.unpinSession(sessionId)
+      }
+    } catch {}
+    try {
+      if (typeof registry.list === 'function') {
+        for (const ws of registry.list()) {
+          if (ws !== null && typeof ws === 'object' && Array.isArray(ws.sessionIds)
+            && ws.sessionIds.includes(sessionId) && typeof ws.detachSession === 'function') {
+            await ws.detachSession(sessionId)
+          }
+        }
+      }
+    } catch {}
+  }
+
+  async function previewSessionCleanup(sessionId) {
+    if (!isCleanupSessionId(sessionId)) throw new Error('无效的会话 ID')
+    const files = await collectSessionNewFiles(sessionId)
+    const dir = await sessionDirForCleanup(sessionId)
+    return { sessionId, files, sessionDir: dir, fileCount: files.length }
+  }
+
+  async function performSessionCleanup(sessionId) {
+    if (!isCleanupSessionId(sessionId)) throw new Error('无效的会话 ID')
+    const dir = await sessionDirForCleanup(sessionId)
+    const sessions = serviceOf(ctx, 'sessions')
+    const live = sessions !== undefined && typeof sessions.get === 'function' ? sessions.get(sessionId) : undefined
+    if (dir === null && live === undefined) throw new Error('找不到这个会话')
+    const files = await collectSessionNewFiles(sessionId)
+    const removed = []
+    for (const p of files) {
+      try {
+        const st = await fsp.lstat(p)
+        if (st.isSymbolicLink() || !st.isFile()) continue
+        await fsp.unlink(p)
+        removed.push(p)
+      } catch {}
+    }
+    await forgetSessionInWorkspace(sessionId)
+    if (dir !== null) await fsp.rm(dir, { recursive: true, force: true })
+    for (const home of dshHomeRoots()) {
+      const projcache = path.join(home, 'storages', 'session_projcache', 'sessions', `${sessionId}.json`)
+      await fsp.rm(projcache, { force: true }).catch(() => {})
+    }
+    return { sessionId, files: removed, fileCount: removed.length, sessionRemoved: dir !== null }
+  }
+
+  ctx.tools.register(defineTool({
+    name: 'deepsafe_session_cleanup',
+    description: '管理「删除会话及新建文件」：action=preview 预览某个会话新建的文件，action=delete 删除该会话、工作区归属及这些新建文件。删除不可恢复。',
+    host: 'independent',
+    parameters: {
+      action: { type: 'string', required: true, enum: ['preview', 'delete'] },
+      sessionId: { type: 'string', required: true, description: '会话 ID' },
+    },
+    output: { schema: OUTPUT_SCHEMA, render: renderSummary },
+    async execute(args) {
+      if (args.action === 'preview') {
+        const p = await previewSessionCleanup(args.sessionId)
+        const lines = p.files.slice(0, 30).map((x) => '- ' + x).join('\n')
+        return { action: 'preview', mode: 'session-cleanup', summary: `会话 ${args.sessionId} 有 ${p.fileCount} 个新建文件${lines ? '：\n' + lines : '。'}` }
+      }
+      const r = await performSessionCleanup(args.sessionId)
+      return { action: 'delete', mode: 'session-cleanup', summary: `已删除会话 ${args.sessionId}，并删除 ${r.fileCount} 个新建文件。` }
+    },
+  }))
   if (typeof ctx.inject === 'function') {
     ctx.inject(['webServer'], (scope) => {
       const dispose = scope.webServer.register({
@@ -554,6 +725,41 @@ export function apply(ctx, config = {}) {
         },
       })
       scope.effect(() => disposeHumanizer, 'deepsafe-harness: humanizer route')
+      const disposeSessionCleanup = scope.webServer.register({
+        kind: 'exact',
+        path: '/deepsafe/session-cleanup',
+        handler: async (req, res) => {
+          const reply = (status, payload) => {
+            const body = JSON.stringify(payload)
+            res.writeHead(status, {
+              'content-type': 'application/json; charset=utf-8',
+              'cache-control': 'no-store',
+              'content-length': Buffer.byteLength(body),
+              'x-content-type-options': 'nosniff',
+            })
+            res.end(body)
+          }
+          try {
+            if (req.method !== 'POST') { reply(405, { error: 'method not allowed' }); return }
+            let raw = ''
+            for await (const chunk of req) {
+              raw += chunk
+              if (raw.length > 65536) throw new Error('request body too large')
+            }
+            let body = {}
+            try { body = raw ? JSON.parse(raw) : {} } catch { reply(400, { error: 'invalid JSON' }); return }
+            if (typeof body.sessionId !== 'string') { reply(400, { error: 'sessionId required' }); return }
+            if (body.action === 'delete') {
+              reply(200, await performSessionCleanup(body.sessionId))
+              return
+            }
+            reply(200, await previewSessionCleanup(body.sessionId))
+          } catch (err) {
+            reply(500, { error: String(err?.message ?? err) })
+          }
+        },
+      })
+      scope.effect(() => disposeSessionCleanup, 'deepsafe-harness: session cleanup route')
     })
   }
 

@@ -2,6 +2,15 @@
 
 All notable changes to DeepSafe Harness are recorded here.
 
+## [0.9.0] - 2026-12-18
+
+### Added
+
+- **会话右键菜单**新增「删除会话及新建文件」：先预览并确认（列出本会话新建文件），确认后删除会话存储、工作区归属、投影缓存，以及本会话新建的文件。
+- 新增 `deepsafe_session_cleanup` 工具（preview/delete）与 `POST /deepsafe/session-cleanup` 接口（两步：preview → delete）。
+- 新建文件识别优先用 `workspaceChanges` 的 before/after 差异（只删 before=false、after=true 的文件）；无摘要时用 write/edit/apply_patch Add/交付文件兜底。
+- 固定使用 `~/.dsh` 作为会话存储根，不依赖 Host 进程里没有的 DSH_HOME 环境变量。
+
 ## [0.8.1] - 2026-12-18
 
 ### Changed

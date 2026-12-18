@@ -1,6 +1,6 @@
 {
   "name": "deepsafe-harness",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "description": "Cross-platform (macOS / Linux / Windows) one-click installable DeepSeek Harness bundle: app-data-isolated runtime, read-only clutter scanner with explainable reports, strict relative-path file guard, project-scoped workspace, safe auto file organizer, switchable Linux Docker sandbox, SSH safe/full modes, and Windows VM control-plane primitives.",
   "license": "MIT",
   "type": "module",

@@ -164,6 +164,12 @@ window.__ModuleLoader__.load({
       humanizerSize: '{gb} GB',
       humanizerNotDownloaded: '未下载 · 点击下载',
       humanizerToggleFailed: '人味改写切换失败：{error}',
+      sessionCleanupLabel: '删除会话及新建文件',
+      sessionCleanupConfirm: '将永久删除会话「{title}」，并删除本次会话新建的 {count} 个文件：\n{files}\n\n此操作不可恢复。确定继续？',
+      sessionCleanupNoFiles: '未发现本会话新建的文件。',
+      sessionCleanupFailed: '删除会话及文件失败：{error}',
+      sessionCleanupFailureLabel: '删除未完成，请重试。',
+      sessionCleanupDone: '已删除会话及 {count} 个新建文件。',
     })
     Object.assign(en, {
       toggleLabel: 'Edge–cloud collaboration',
@@ -193,6 +199,12 @@ window.__ModuleLoader__.load({
       humanizerSize: '{gb} GB',
       humanizerNotDownloaded: 'not downloaded · click to download',
       humanizerToggleFailed: 'Could not toggle Humanize: {error}',
+      sessionCleanupLabel: 'Delete session and created files',
+      sessionCleanupConfirm: 'Permanently delete session “{title}” and the {count} file(s) created in it:\n{files}\n\nThis cannot be undone. Continue?',
+      sessionCleanupNoFiles: 'No files created by this session were found.',
+      sessionCleanupFailed: 'Could not delete the session and files: {error}',
+      sessionCleanupFailureLabel: 'Delete did not complete. Please try again.',
+      sessionCleanupDone: 'Deleted the session and {count} created file(s).',
     })
 
     const MENU_CSS = [
@@ -683,6 +695,32 @@ window.__ModuleLoader__.load({
       apply(ctx) {
         ctx.effect(() => ctx.locale.register(NS, { zh, en }), 'deepsafe-harness: locale')
         const t = ctx.locale.bind(NS)
+        const requestSessionCleanup = async (sessionId, displayTitle) => {
+          const previewResponse = await fetch('/deepsafe/session-cleanup', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, action: 'preview' }),
+          })
+          const preview = await previewResponse.json().catch(() => ({}))
+          if (!previewResponse.ok) throw new Error(preview.error || ('HTTP ' + previewResponse.status))
+          const files = Array.isArray(preview.files) ? preview.files : []
+          const listed = files.slice(0, 8).join('\n') + (files.length > 8 ? '\n…' : '')
+          const confirmed = window.confirm(t('sessionCleanupConfirm', {
+            title: displayTitle || sessionId,
+            count: files.length,
+            files: files.length > 0 ? listed : t('sessionCleanupNoFiles'),
+          }))
+          if (!confirmed) return
+          const deletedResponse = await fetch('/deepsafe/session-cleanup', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, action: 'delete' }),
+          })
+          const result = await deletedResponse.json().catch(() => ({}))
+          if (!deletedResponse.ok) throw new Error(t('sessionCleanupFailed', { error: result.error || ('HTTP ' + deletedResponse.status) }))
+          if (typeof window.alert === 'function') window.alert(t('sessionCleanupDone', { count: result.fileCount === undefined ? files.length : result.fileCount }))
+          window.location.reload()
+        }
         ctx.slots.inject('settings.section', () => ctx.slots.register({
           name: 'settings.section',
           id: 'deepsafe',
@@ -735,6 +773,26 @@ window.__ModuleLoader__.load({
             ns.list = filtered
           })
         }
+        if (typeof ctx.inject === 'function') {
+          ctx.inject(['contextMenus'], (scope) => {
+            const menus = scope.contextMenus
+            if (menus === undefined || typeof menus.register !== 'function') return
+            scope.effect(() => menus.register({
+              id: 'deepsafe-delete-session',
+              target: 'session',
+              order: 700,
+              resolve: (target) => [{
+                id: 'deepsafe-delete-session',
+                label: t('sessionCleanupLabel'),
+                danger: true,
+                separatorBefore: true,
+                failureLabel: t('sessionCleanupFailureLabel'),
+                run: () => requestSessionCleanup(target.sessionId, target.displayTitle),
+              }],
+            }), 'deepsafe-harness: session cleanup context menu')
+          })
+        }
+
       },
     }
   },

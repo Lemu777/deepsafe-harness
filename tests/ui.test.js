@@ -237,6 +237,9 @@ test('apply 在 webServer 可用时注册只读状态路由', async () => {
   const toggle = routes.find((item) => item.path === '/deepsafe/ondevice')
   assert.ok(toggle, '应注册 /deepsafe/ondevice 开关路由')
   assert.equal(typeof toggle.handler, 'function')
+  const cleanup = routes.find((item) => item.path === '/deepsafe/session-cleanup')
+  assert.ok(cleanup, '应注册 /deepsafe/session-cleanup 会话清理路由')
+  assert.equal(typeof cleanup.handler, 'function')
 })
 
 test('client 从 Agent 预设 roster 中隐藏 ondevice / ondevice-worker 内部 preset', async () => {
