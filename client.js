@@ -422,7 +422,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
           (data.quants || []).map((q) => h('button', {
             key: q.id, type: 'button', className: 'dsafe-btn',
-            disabled: state.pending !== null || q.selected === true,
+            disabled: state.pending !== null || (q.selected === true && q.installed === true),
             onClick: () => choose(q),
           },
             q.label
@@ -474,7 +474,7 @@ window.__ModuleLoader__.load({
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
           data.models.map((m) => h('button', {
             key: m.id, type: 'button', className: 'dsafe-btn',
-            disabled: state.pending !== null || m.selected === true,
+            disabled: state.pending !== null || (m.selected === true && m.installed === true),
             title: m.installed === true ? undefined : t('ondeviceDownload'),
             onClick: () => choose(m),
           },
