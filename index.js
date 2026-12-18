@@ -305,7 +305,7 @@ export function apply(ctx, config = {}) {
   void onDeviceState().then((state) => { if (state.enabled) setOnDeviceGuidance(true, state.providerModelId) }).catch(() => {})
   ctx.effect(() => () => setOnDeviceGuidance(false), 'deepsafe-harness: ondevice guidance')
   let humanizerGuidanceDispose = null
-  const HUMANIZER_GUIDANCE = '人味改写已开启（DeepSafe Humanizer）。在最终提交给用户的任何文本类成果（尤其是论文、文章、报告、邮件、长总结）之前，必须先调用 deepsafe_humanize 工具把全文改写一遍，并只把工具返回的改写文本作为最终答案提交；数字、单位、日期、名称、引文必须原样保留。代码块、命令、路径、纯数据和工具参数不要改写。该开关与端云协作等其它选项独立并存。'
+  const HUMANIZER_GUIDANCE = '人味改写已开启（DeepSafe Humanizer）。流程：(1) 在最终提交给用户的任何文本类成果（尤其是论文、文章、报告、邮件、长总结）之前，必须先调用 deepsafe_humanize 工具把全文改写一遍；代码块、命令、路径、纯数据和工具参数不改写。(2) 改写稿返回后，你必须以宿主模型身份做【语义保真度复核】：逐项对照原稿的事实、数字、单位、日期、名称、引文、否定/条件/因果/比较关系、限定程度、指代与原意，确认没有新增、删减或歪曲信息。(3) 若不够保真：不要整篇重写、不要再调用 humanizer，也不要退回机器腔；只在改写稿上做最小语义修复——只改必要的词、短语、标点或句子，尽量保持原句的句式、句型、句长分布、段落结构、语序与口吻（句式统计学规律改变最小）。(4) 修复后再复核一次，确认后才把最终文本作为答案提交。该开关与端云协作等其它选项独立并存。'
   function setHumanizerGuidance(active) {
     if (active) {
       if (humanizerGuidanceDispose !== null) return
@@ -350,7 +350,7 @@ export function apply(ctx, config = {}) {
   ctx.tools.register(defineTool({
     name: 'deepsafe_humanize',
     host: 'independent',
-    description: '人味改写（Humanizer 12B）：把最终要提交的文本（text）或项目内文本文件（file_path）改写成更像人写的中文/英文，同时保留数字、单位、日期、名称与引用。开启「人味改写」后，所有最终文本类成果都要先调用它，并提交它返回的文本。',
+    description: '人味改写（Humanizer 12B）：把最终要提交的文本（text）或项目内文本文件（file_path）改写成更像人写的中文/英文，同时保留数字、单位、日期、名称与引用。开启「人味改写」后，所有最终文本类成果都要先调用它；调用后宿主模型必须做语义保真度复核，不够保真时只在改写稿上做最小的语义修复（尽量保持句式、句型、句长统计与段落结构）。',
     parameters: {
       text: { type: 'string', description: '要改写的文本（与 file_path 二选一）' },
       file_path: { type: 'string', description: '项目内相对路径的文本文件（与 text 二选一）' },
