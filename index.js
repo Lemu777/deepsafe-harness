@@ -39,7 +39,7 @@ import {
 import { defaultScanRoots, scanClutter, summarizeClutter, writeScanReport } from './lib/scan.js'
 import { deepSafeState } from './lib/state.js'
 import { snapshotStatus } from './lib/status.js'
-import { OnDeviceManager, ONDEVICE_ID, ONDEVICE_PROVIDER } from './lib/ondevice.js'
+import { OnDeviceManager, ONDEVICE_PROVIDER } from './lib/ondevice.js'
 import { apply as applyConsult } from './consult.js'
 
 export const name = 'deepsafe-harness'
@@ -188,24 +188,35 @@ export function apply(ctx, config = {}) {
     await fsp.writeFile(file, text.replace(ON_DEVICE_BLOCK_RE, block), 'utf8')
   }
   let onDeviceGuidanceDispose = null
-  const ON_DEVICE_GUIDANCE = '端云协作已开启（DeepSafe）：保持当前 Agent 预设不变，云端模型负责理解目标、拆解任务与最终审阅；具体执行默认通过 subagent 工具交给本地 9B 子智能体（子智能体默认模型为 deepsafe-ondevice/deepsafe-ondevice-9b，也可以在 subagent 调用里显式指定）。本地 9B 子智能体会被限制在 workspace-write 隔离区内：不能提权、切换沙箱/SSH 模式、修改宿主配置，也不能访问项目目录之外的路径；超出隔离范围的操作由宿主云端模型自己完成或明确批准。本地子智能体可以调用 consult_cloud 向宿主云端模型求助。'
-  function setOnDeviceGuidance(active) {
-    if (active) {
-      if (onDeviceGuidanceDispose !== null) return
-      try {
-        const prompts = serviceOf(ctx, 'systemPrompt')
-        if (prompts !== undefined && typeof prompts.section === 'function') {
-          onDeviceGuidanceDispose = prompts.section({
-            name: 'deepsafe:ondevice-collaboration',
-            order: 900,
-            text: ON_DEVICE_GUIDANCE,
-          })
-        }
-      } catch {}
-    } else if (onDeviceGuidanceDispose !== null) {
+  let onDeviceGuidanceModelId = null
+  function onDeviceGuidanceText(providerModelId) {
+    return `端云协作已开启（DeepSafe）。请把“简单、不重要、容错率高”的小任务自动交给端侧模型，以节省云端 token：例如文本分类、提取关键词、格式转换、短摘要、简单翻译、模板化小起草。做法：调用 subagent 工具，并指定 provider: deepsafe-ondevice、model: ${providerModelId}。重要、复杂、需要准确性或多步推理的任务不要交给端侧模型，继续由你（云端宿主模型）自己做或者使用云端子智能体；不确定时用云端。端侧子智能体运行在 workspace-write 隔离区：不能提权、切换沙箱/SSH 模式、修改宿主配置或者访问项目目录之外的路径；超出隔离的操作由宿主云端模型完成或明确批准。端侧子智能体可以调用 consult_cloud 向你求助。`
+  }
+  function setOnDeviceGuidance(active, providerModelId) {
+    if (!active) {
+      if (onDeviceGuidanceDispose !== null) {
+        try { onDeviceGuidanceDispose() } catch {}
+        onDeviceGuidanceDispose = null
+        onDeviceGuidanceModelId = null
+      }
+      return
+    }
+    if (onDeviceGuidanceDispose !== null && onDeviceGuidanceModelId === providerModelId) return
+    if (onDeviceGuidanceDispose !== null) {
       try { onDeviceGuidanceDispose() } catch {}
       onDeviceGuidanceDispose = null
     }
+    try {
+      const prompts = serviceOf(ctx, 'systemPrompt')
+      if (prompts !== undefined && typeof prompts.section === 'function') {
+        onDeviceGuidanceDispose = prompts.section({
+          name: 'deepsafe:ondevice-collaboration',
+          order: 900,
+          text: onDeviceGuidanceText(providerModelId),
+        })
+        onDeviceGuidanceModelId = providerModelId
+      }
+    } catch {}
   }
   function onDeviceSelectionEntry(editor) {
     return editor.entries().find((item) =>
@@ -216,6 +227,8 @@ export function apply(ctx, config = {}) {
     const defaultId = presets !== undefined && typeof presets.defaultId === 'string' ? presets.defaultId : null
     let status = null
     try { status = await onDeviceOf().status() } catch {}
+    const models = Array.isArray(status?.models) ? status.models : []
+    const selected = models.find((m) => m.selected === true) ?? null
     return {
       enabled: status?.mode === true,
       defaultPreset: defaultId,
@@ -223,57 +236,84 @@ export function apply(ctx, config = {}) {
       running: status?.running === true,
       modelInstalled: status?.modelInstalled === true,
       runtimeInstalled: status?.runtimeInstalled === true,
+      selectedModel: status?.selectedModel ?? null,
+      providerModelId: selected?.modelId ?? null,
+      recommendedModel: status?.recommendedModel ?? null,
+      contextSize: status?.contextSize ?? null,
+      maxParallel: status?.maxParallel ?? null,
+      models,
     }
   }
-  async function setOnDeviceEnabled(enabled) {
+  // 端云协作允许子智能体显式选端侧路由，但不再把 defaultModel 指到本地：
+  // 只把当前选择的模型加入 allowedModels，让云端模型自己按任务难度决定是否派发。
+  async function setOnDeviceSubagentRoute(enabled, providerModelId) {
     const editor = serviceOf(ctx, 'configEditor')
-    if (editor === undefined) throw new Error('当前 profile 未提供 configEditor 服务')
-    const mgr = onDeviceOf()
+    if (editor === undefined) return
     const entry = onDeviceSelectionEntry(editor)
+    if (entry === undefined) return
+    await editor.edit(entry, (current) => {
+      const next = { ...current }
+      delete next.defaultModel
+      if (enabled) {
+        next.enabled = true
+        next.allowedModels = [{ provider: ONDEVICE_PROVIDER, model: providerModelId }]
+      } else {
+        next.enabled = false
+        next.allowedModels = []
+      }
+      return next
+    })
+  }
+  async function setOnDeviceEnabled(enabled) {
+    const mgr = onDeviceOf()
     if (enabled) {
       await mgr.enable()
       const overlay = await fsp.readFile(mgr.overlayPath, 'utf8')
       await syncOnDeviceBlock(overlay)
-      if (entry === undefined) throw new Error('找不到 subagent-model-selection 设置行')
-      // 只把“子智能体默认模型”指向本地 9B（volatile 字段，不重启服务）；
-      // 不改 Agent 预设，也不改 agent-preset-registry 的默认值。
-      await editor.edit(entry, (current) => ({
-        ...current,
-        defaultModel: { provider: ONDEVICE_PROVIDER, model: ONDEVICE_ID },
-      }))
-      setOnDeviceGuidance(true)
+      const state = await onDeviceState()
+      if (state.providerModelId === null) throw new Error('无法读取当前端侧模型')
+      await setOnDeviceSubagentRoute(true, state.providerModelId)
+      setOnDeviceGuidance(true, state.providerModelId)
     } else {
-      if (entry !== undefined) {
-        await editor.edit(entry, (current) => {
-          const next = { ...current }
-          delete next.defaultModel
-          return next
-        })
-      }
+      await setOnDeviceSubagentRoute(false, null)
       await mgr.disable()
       setOnDeviceGuidance(false)
     }
     return await onDeviceState()
   }
-  void onDeviceState().then((state) => { if (state.enabled) setOnDeviceGuidance(true) }).catch(() => {})
+  async function setOnDeviceModel(modelKey) {
+    const mgr = onDeviceOf()
+    await mgr.setModel(modelKey)
+    const state = await onDeviceState()
+    if (state.enabled && state.providerModelId !== null) {
+      await setOnDeviceSubagentRoute(true, state.providerModelId)
+      setOnDeviceGuidance(true, state.providerModelId)
+    }
+    return await onDeviceState()
+  }
+  void onDeviceState().then((state) => { if (state.enabled) setOnDeviceGuidance(true, state.providerModelId) }).catch(() => {})
   ctx.effect(() => () => setOnDeviceGuidance(false), 'deepsafe-harness: ondevice guidance')
   ctx.tools.register(defineTool({
     name: 'deepsafe_ondevice',
     host: 'independent',
-    description: '端云协作（本地 9B 模型）开关：action=status 查看状态；action=enable 启动本地 llama-server 并把子智能体默认模型设为本地 9B（叠加在当前 Agent 预设上，不改 preset）；action=disable 停止本地服务并恢复。',
+    description: '端云协作（本地小模型）开关与模型选择：action=status 查看状态；enable/disable 开关；action=model 配合 model=e2b|4b|9b 切换模型。开启后只是把当前模型加入 subagent 可选的 allowedModels，不会把默认子智能体切到本地。',
     parameters: {
-      action: { type: 'string', required: true, enum: ['status', 'enable', 'disable'] },
+      action: { type: 'string', required: true, enum: ['status', 'enable', 'disable', 'model'] },
+      model: { type: 'string', description: '端侧模型：e2b（16GB 推荐）/ 4b / 9b；仅在 action=model 时使用' },
     },
     output: { schema: OUTPUT_SCHEMA, render: renderSummary },
     async execute(args) {
       let state
-      if (args.action === 'enable') state = await setOnDeviceEnabled(true)
+      if (args.action === 'model') {
+        if (typeof args.model !== 'string') throw new Error('action=model 需要 model 参数：e2b / 4b / 9b')
+        state = await setOnDeviceModel(args.model)
+      } else if (args.action === 'enable') state = await setOnDeviceEnabled(true)
       else if (args.action === 'disable') state = await setOnDeviceEnabled(false)
       else state = await onDeviceState()
       return {
         action: args.action,
         mode: state.enabled ? 'ondevice' : 'off',
-        summary: `端云协作：${state.enabled ? '已开启' : '已关闭'}（当前 Agent 预设：${state.defaultPreset ?? '未知'}；本地服务：${state.running ? '运行中' : '未运行'}；模型与运行时：${state.ready ? '就绪' : '未就绪'}）。`,
+        summary: `端云协作：${state.enabled ? '已开启' : '已关闭'}（模型 ${state.selectedModel ?? '?'} / ${state.providerModelId ?? '?'}，上下文 ${state.contextSize ?? '?'}，并发 ${state.maxParallel ?? '?'}；本地服务：${state.running ? '运行中' : '未运行'}；模型与运行时：${state.ready ? '就绪' : '未就绪'}）。`,
       }
     },
   }))
@@ -327,8 +367,9 @@ export function apply(ctx, config = {}) {
             }
             let body = {}
             try { body = raw ? JSON.parse(raw) : {} } catch { reply(400, { error: 'invalid JSON' }); return }
-            if (typeof body.enabled !== 'boolean') { reply(400, { error: 'enabled must be boolean' }); return }
-            reply(200, await setOnDeviceEnabled(body.enabled))
+            if (typeof body.enabled === 'boolean') { reply(200, await setOnDeviceEnabled(body.enabled)); return }
+            if (typeof body.model === 'string') { reply(200, await setOnDeviceModel(body.model)); return }
+            reply(400, { error: 'expected {enabled: boolean} or {model: string}' })
           } catch (err) {
             reply(500, { error: String(err?.message ?? err) })
           }

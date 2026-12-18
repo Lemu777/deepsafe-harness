@@ -87,9 +87,9 @@ DSH_HOME=... dsh web
 - **三个工具**：展示 `organize_files`、`scan_clutter`、`deepsafe_sandbox` 的用途，以及可以直接对助手说的示例。
 - **注意**：列出相对路径护栏、Docker 前置步骤与 SSH 会话语义。页面本身不执行命令、不改配置。
 
-模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 开关：显示开启/关闭，点击即可切换。它是独立叠加开关：开启会启动本地 `llama-server`，并把 `subagentModelSelection.defaultModel` 设为 `deepsafe-ondevice/deepsafe-ondevice-9b`，因此**不改你选择的 Agent 预设**，也不改默认 preset，只是在当前预设上叠加“云端模型编排 + 本地 9B 子智能体执行”；关闭会停止本地服务并清除该默认模型设置。
+模型菜单（输入框的模型按钮 → 模型 / 推理等级 / 智能体团队协作）里还有一行 **端云协作** 开关：显示开启/关闭，点击即可切换。它是独立叠加开关：开启会启动本地 `llama-server`，把当前选中的端侧模型加入 `subagentModelSelection.allowedModels`（volatile 字段，不设 `defaultModel`、不改 Agent 预设），并在系统提示里要求云端模型把**简单、不重要、容错率高**的小任务（分类、提关键词、格式转换、短摘要、简单翻译等）自动用 `subagent` 指定本地 provider/model 来节约 token；复杂、重要、需要准确的任务继续由云端模型处理；关闭会停止本地服务并移除本地路由与提示词。
 
-端云协作不再作为 Agent 预设出现（overlay 只声明 provider，不注册 `ondevice` / `ondevice-worker` preset，也不覆盖 `agent-preset-registry` 的默认值）；端云协作只通过模型菜单里的这个开关开启或关闭。切换走 volatile 字段，不会重载 preset 注册表，也不会影响已选 Agent 预设。
+端云协作不再作为 Agent 预设出现（overlay 只声明 provider，不注册 `ondevice` / `ondevice-worker` preset，也不覆盖 `agent-preset-registry` 的默认值）；开关在模型菜单，模型选择在 **Settings → DeepSafe Harness** 的「端云协作 · 本地模型」卡片（自动推荐 + 手动选择，未下载的模型会显示为不可选）。
 
 ## 配置
 
@@ -110,17 +110,20 @@ DSH_HOME=... dsh web
 
 ### 端云协作（可选，默认不下载）
 
-在 DeepSafe 本地控制台（`deepsafe console` / 桌面端）的“端云协作（9B）”卡片按需下载并开启；默认不随包分发任何权重或二进制。所有文件固定在 `<appDir>/on-device/`：
+在 DeepSafe 本地控制台（`deepsafe console` / 桌面端）的“端云协作”卡片按需下载并开启；默认不随包分发任何权重或二进制。所有文件固定在 `<appDir>/on-device/`。可用模型（均来自 MiraAgent v1.0.0 的 Q4_K_M，CC BY-NC-ND 4.0，保留 `licenses/NOTICE.txt` 署名，不可商用，下载走分卷 + 逐卷 MD5 + 合并后 MD5）：
 
-- `models/ondevice-9b.gguf`：9B q4_k_m 权重（分卷下载、逐卷 MD5、合并后 MD5 校验，约 5.7 GB；来源 MiraAgent，CC BY-NC-ND 4.0，保留 `licenses/NOTICE.txt` 署名，不可商用）
+- `models/ondevice-e2b.gguf`：Mira-E2B-v2 q4_k_m，约 3.0 GB，上下文上限 131072；**16GB 机器自动推荐 E2B**
+- `models/ondevice-4b.gguf`：Mira-4B q4_k_m，约 2.7 GB，上下文上限 262144；24GB+ 自动推荐
+- `models/ondevice-9b.gguf`：Mira-9B q4_k_m，约 5.7 GB，上下文上限 262144；48GB+ 自动推荐
+
 - `runtime/`：llama.cpp `llama-server` 及共享库（仅保留运行所需文件，日志在 `logs/`，临时文件在 `tmp/` 且结束即清理）。控制台支持“一键安装运行时”与“一键清理运行时”（清理只删除 `runtime/` 并关闭端云协作，保留模型权重与许可说明）。macOS Apple Silicon 使用官方 `macos-arm64` 包（含 dylib 链接解析）；macOS Intel 暂无官方包，需先 `brew install llama.cpp`（或通过 `DEEPSAFE_LLAMA_SERVER` 指定 `llama-server` 路径），模型仍下载到固定目录，系统 `llama-server` 不会被清理删除
 - `state.json` / `run.json` / `dsh-mode.patch.yml`：状态、本地服务 PID/端口与自动生成的 dsh overlay
 
-开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）：Agent 预设保持你选择的那一个（标准 / 聊天 / PTC…），云端模型负责任务编排，`subagent` 工具默认把具体工作交给本地 9B 子智能体。另有全局 `consult_cloud` 工具：本地子智能体遇到复杂、不确定或连续失败时，可自动咨询云端模型；**未单独配置时直接使用宿主会话当前选中的云端模型**，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL`（或 `deepsafe-harness/consult` 插件配置的 `provider`/`model`）单独指定咨询模型。关闭端云协作会停止本地服务、清除子智能体默认模型，并让提示词与 `consult_cloud` 不再出现。
+开启后，`deepsafe` 启动 dsh 时自动注入 overlay 并确保本地 `llama-server` 运行（仅监听 `127.0.0.1`，占位 API key 经 `DEEPSAFE_ONDEVICE_API_KEY` 提供）。Agent 预设保持你选择的那一个（标准 / 聊天 / PTC…）不变。端云协作现在的用途是**把小任务自动派发到端侧以节约 token**：系统提示要求云端模型在遇到简单、不重要、容错率高的任务时，用 `subagent` 并显式指定 provider `deepsafe-ondevice` 和当前端侧模型；不设 `defaultModel`，所以普通子智能体仍继承云端。另有全局 `consult_cloud` 工具：本地子智能体遇到复杂或不确定时，可自动咨询云端模型；未单独配置时直接使用宿主会话当前选中的云端模型，也可通过环境变量 `DEEPSAFE_CONSULT_PROVIDER` / `DEEPSAFE_CONSULT_MODEL` 单独指定。关闭端云协作会停止本地服务、移除本地路由并让提示词失效。
 
-**并发与 Metal**：启动 `llama-server` 时会按本机内存自动决定 `--parallel`（16GB→1，20–40GB→2，40–64GB→3，64GB+→4，可用 `DEEPSAFE_ONDEVICE_MAX_PARALLEL` 覆盖），超出的请求只在服务端排队；16GB 机器上固定 1 并发，避免默认 4 个 slot 把 32768 的共享 KV 挤爆（日志里的 `Context size has been exceeded`）和系统 OOM。Apple Silicon 下显式传 `--n-gpu-layers all --flash-attn on`（线程数为 CPU 可用核数的一半）；`run.json` 与 `status` 返回 `contextSize`/`maxParallel`。
+**并发、上下文与 Metal**：启动 `llama-server` 时按本机内存自动决定 `--parallel`（16GB→1，20–40GB→2，40–64GB→3，64GB+→4，可用 `DEEPSAFE_ONDEVICE_MAX_PARALLEL` 覆盖），超出的请求只在服务端排队。上下文不是固定值：按「总内存 − 模型大小 − 系统预留」与每 token KV 字节数计算，并封顶在各 GGUF 的 `context_length`（16GB 时 E2B→131072、4B→106496、9B→81920；`DEEPSAFE_ONDEVICE_CONTEXT_SIZE` 可覆盖）。KV 用 q8_0 量化、`--flash-attn on`；`--chat-template-kwargs` 关闭 Qwen thinking，避免 8192 输出预算被 reasoning 吃光；Apple Silicon 显式传 `--n-gpu-layers all`（线程数为 CPU 可用核数的一半）。`run.json` 与 `status` 返回 `contextSize` / `maxParallel` / `selectedModel` / `models`（含推荐）。
 
-**安全边界**：本地 9B 子智能体只允许在 `workspace-write` 项目隔离区内工作。它（以 `deepsafe-ondevice` provider 运行即视为本地子智能体）创建时若宿主会话是 `danger-full-access`，会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主云端模型（当前预设）自带 bash 与文件工具，可以直接完成这类操作。
+**安全边界**：本地子智能体只允许在 `workspace-write` 项目隔离区内工作。它（以 `deepsafe-ondevice` provider 运行即视为本地子智能体）创建时若宿主会话是 `danger-full-access`，会被强制降回 `workspace-write`；它不能通过 `sandbox_permissions` 提权，也不能调用会改变执行模式的 `deepsafe_sandbox`（`status` 除外）、`plugin_manager`、`cua_run_code`、`workflow`、子代理或调度类工具。凡超出隔离范围的操作，子智能体必须调用 `consult_cloud` 请宿主云端模型处理或明确批准；宿主云端模型（当前预设）自带 bash 与文件工具，可以直接完成这类操作。
 
 ## 工具
 

@@ -143,6 +143,14 @@ window.__ModuleLoader__.load({
       toggleBusy: '切换中…',
       toggleUnavailable: '暂不可用',
       toggleFailed: '端云协作切换失败：{error}',
+      ondeviceTitle: '端云协作 · 本地模型',
+      ondeviceHint: '端云协作只把简单、不重要、容错率高的小任务交给本地模型以节省 token；当前选中模型会出现在 subagent 可选的路由里。',
+      ondeviceRecommended: '推荐',
+      ondeviceInUse: '使用中',
+      ondeviceInstalled: '已下载',
+      ondeviceNotInstalled: '未下载',
+      ondeviceContext: '上下文 {n}',
+      ondeviceModelFailed: '切换端云协作模型失败：{error}',
     })
     Object.assign(en, {
       toggleLabel: 'Edge–cloud collaboration',
@@ -151,6 +159,14 @@ window.__ModuleLoader__.load({
       toggleBusy: 'Switching…',
       toggleUnavailable: 'Unavailable',
       toggleFailed: 'Could not switch edge–cloud collaboration: {error}',
+      ondeviceTitle: 'Edge–cloud collaboration · local model',
+      ondeviceHint: 'Only simple, low-stakes, high-tolerance tasks go to the local model to save tokens; the selected model is added to the routes available to subagents.',
+      ondeviceRecommended: 'Recommended',
+      ondeviceInUse: 'In use',
+      ondeviceInstalled: 'Installed',
+      ondeviceNotInstalled: 'Not installed',
+      ondeviceContext: 'context {n}',
+      ondeviceModelFailed: 'Could not switch the edge–cloud model: {error}',
     })
 
     const MENU_CSS = [
@@ -214,6 +230,58 @@ window.__ModuleLoader__.load({
         },
           h('span', { className: 'dsafe-menu-label' }, t('toggleLabel')),
           h('span', { className: 'dsafe-menu-state' }, value)))
+    }
+
+    function OnDeviceModelPicker(props) {
+      const t = props.t
+      const [state, setState] = React.useState({ phase: 'loading', data: null, error: null, pending: null })
+      React.useEffect(() => {
+        let active = true
+        fetch('/deepsafe/ondevice', { credentials: 'same-origin', headers: { accept: 'application/json' } })
+          .then(async (response) => { if (!response.ok) throw new Error('HTTP ' + response.status); return await response.json() })
+          .then((data) => { if (active) setState({ phase: 'ready', data, error: null, pending: null }) })
+          .catch((error) => { if (active) setState({ phase: 'error', data: null, error: String((error && error.message) || error), pending: null }) })
+        return () => { active = false }
+      }, [])
+      function choose(id) {
+        if (state.pending !== null) return
+        setState((prev) => ({ ...prev, pending: id, error: null }))
+        fetch('/deepsafe/ondevice', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: id }),
+        })
+          .then(async (response) => {
+            const data = await response.json().catch(() => ({}))
+            if (!response.ok) throw new Error(data.error || ('HTTP ' + response.status))
+            setState({ phase: 'ready', data, error: null, pending: null })
+          })
+          .catch((error) => {
+            setState((prev) => ({ ...prev, pending: null, error: String((error && error.message) || error) }))
+          })
+      }
+      if (state.data === null) {
+        return h('section', { className: 'dsafe-card' },
+          h('h3', null, t('ondeviceTitle')),
+          h('p', { className: 'dsafe-muted' }, state.phase === 'error' ? t('ondeviceModelFailed', { error: state.error }) : t('loading')))
+      }
+      const data = state.data
+      return h('section', { className: 'dsafe-card' },
+        h('h3', null, t('ondeviceTitle')),
+        h('p', { className: 'dsafe-muted dsafe-small' }, t('ondeviceHint')),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '8px' } },
+          data.models.map((m) => h('button', {
+            key: m.id, type: 'button', className: 'dsafe-btn',
+            disabled: state.pending !== null || m.selected === true || m.installed !== true,
+            title: m.installed === true ? undefined : t('ondeviceNotInstalled'),
+            onClick: () => choose(m.id),
+          },
+            m.label
+            + (m.selected === true ? ' · ' + t('ondeviceInUse') : '')
+            + (m.recommended === true ? ' · ' + t('ondeviceRecommended') : '')
+            + ' · ' + (m.installed === true ? '' : t('ondeviceNotInstalled') + ' · ')
+            + t('ondeviceContext', { n: m.contextSize })))),
+        state.error !== null ? h('p', { className: 'dsafe-error' }, t('ondeviceModelFailed', { error: state.error })) : null)
     }
 
     const MODE_KEYS = {
@@ -382,6 +450,7 @@ window.__ModuleLoader__.load({
           phase === 'error' ? h('p', { className: 'dsafe-error', role: 'alert' }, errorText) : null,
           phase === 'error' && data !== null ? h('p', { className: 'dsafe-error' }, t('staleData')) : null,
           statusBody),
+        h(OnDeviceModelPicker, { t }),
         h('section', null,
           h('h3', null, t('toolsTitle')),
           h('p', { className: 'dsafe-muted', style: { marginBottom: '10px' } }, t('toolsHint')),

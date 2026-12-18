@@ -11,9 +11,11 @@ import {
   buildOnDeviceOverlay,
   buildOnDeviceServerArgs,
   detectOnDeviceLimits,
+  recommendOnDeviceModelId,
   extractTarGz,
   extractZip,
   ONDEVICE_API_KEY_ENV,
+  ONDEVICE_MODELS,
 } from '../lib/ondevice.js'
 import { apply, resolveCloudSelection } from '../consult.js'
 import { ComponentManager } from '../lib/components.js'
@@ -98,15 +100,18 @@ function makeZip(entries) {
   return Buffer.concat([...locals, centralBuf, eocd])
 }
 
-test('端云协作模型：默认未下载未开启，路径全在 on-device 固定目录', async () => {
+test('端云协作模型：默认未下载未开启，自动推荐 E2B，路径全在 on-device 固定目录', async () => {
   const appDir = await tempDir()
-  const manager = new OnDeviceManager({ appDir, platform: 'linux', arch: 'x64' })
+  const manager = new OnDeviceManager({ appDir, platform: 'linux', arch: 'x64', totalMemBytes: 16 * 1024 ** 3 })
   const status = await manager.status()
   assert.equal(status.mode, false)
   assert.equal(status.ready, false)
   assert.equal(status.modelInstalled, false)
   assert.equal(status.runtimeInstalled, false)
-  assert.match(status.modelPath, /on-device[/\\]models[/\\]ondevice-9b\.gguf$/)
+  assert.match(status.modelPath, /on-device[/\\]models[/\\]ondevice-e2b\.gguf$/)
+  assert.equal(status.selectedModel, 'e2b')
+  assert.equal(status.recommendedModel, 'e2b')
+  assert.equal(status.models.find((m) => m.id === 'e2b').contextSize, 131072)
   assert.equal(status.license, 'CC BY-NC-ND 4.0')
   assert.equal(await manager.ensureForLaunch(), null)
 })
@@ -540,7 +545,13 @@ test('端云协作并发：按内存自动限制 llama-server 并行槽位，可
   assert.equal(detectOnDeviceLimits({ totalMemBytes: 64 * giB, env: {}, cpuCount: 10 }).parallel, 4)
   assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: { DEEPSAFE_ONDEVICE_MAX_PARALLEL: '2' } }).parallel, 2)
   assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: { DEEPSAFE_ONDEVICE_MAX_PARALLEL: '0' } }).parallel, 1)
-  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: {}, cpuCount: 10 }).contextSize, 32768)
+  // 默认模型 E2B 的 context_length=131072，16GB 算出来的预算已足够封顶。
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: {}, cpuCount: 10 }).contextSize, 131072)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 64 * giB, env: {}, cpuCount: 10 }).contextSize, 131072)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: { DEEPSAFE_ONDEVICE_CONTEXT_SIZE: '98304' } }).contextSize, 98304)
+  // 更大模型按同一内存预算算出的上下文更小，这是“尽可能大”的自动上限。
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: {}, cpuCount: 10, model: ONDEVICE_MODELS['4b'] }).contextSize, 106496)
+  assert.equal(detectOnDeviceLimits({ totalMemBytes: 16 * giB, env: {}, cpuCount: 10, model: ONDEVICE_MODELS['9b'] }).contextSize, 81920)
 })
 
 test('端云协作 Metal：macOS 显式全量 GPU 层、flash-attn、threads，并传 --parallel', () => {
@@ -550,7 +561,17 @@ test('端云协作 Metal：macOS 显式全量 GPU 层、flash-attn、threads，�
   assert.equal(args[args.indexOf('--n-gpu-layers') + 1], 'all')
   assert.equal(args[args.indexOf('--flash-attn') + 1], 'on')
   assert.equal(args[args.indexOf('--threads') + 1], '5')
+  assert.equal(args[args.indexOf('--cache-type-k') + 1], 'q8_0')
+  assert.equal(args[args.indexOf('--cache-type-v') + 1], 'q8_0')
   const linux = buildOnDeviceServerArgs({ modelPath: '/m.gguf', port: 1234, platform: 'linux' })
   assert.equal(linux.includes('--n-gpu-layers'), false)
   assert.equal(linux[linux.indexOf('--parallel') + 1], '1')
+})
+
+test('端云协作自动模型推荐：16GB -> e2b，24GB -> 4b，48GB -> 9b', () => {
+  const giB = 1024 ** 3
+  assert.equal(recommendOnDeviceModelId(16 * giB), 'e2b')
+  assert.equal(recommendOnDeviceModelId(24 * giB), '4b')
+  assert.equal(recommendOnDeviceModelId(48 * giB), '9b')
+  assert.equal(recommendOnDeviceModelId(64 * giB), '9b')
 })
